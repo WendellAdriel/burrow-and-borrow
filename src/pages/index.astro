@@ -1,5 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import { serverFor } from '../lib/servers';
 
 const factions = [
     {
@@ -8,6 +9,7 @@ const factions = [
         stack: 'Laravel Go',
         pitch: 'Every gopher is a goroutine. Special: Goroutine Burst, a ring of 12 bullets.',
         accent: 'border-cyan-400 text-cyan-300',
+        stats: serverFor('gopherz').stats,
     },
     {
         id: 'crustaceanz',
@@ -15,32 +17,101 @@ const factions = [
         stack: 'Laravel Rust',
         pitch: 'Fearless concurrency in a hard shell. Special: Borrow Checker, a shield that blocks every hit.',
         accent: 'border-orange-400 text-orange-300',
+        stats: serverFor('crustaceanz').stats,
     },
-];
+] as const;
 ---
 
 <Layout title="Burrow & Borrow">
-    <main class="mx-auto flex min-h-screen max-w-4xl flex-col justify-center gap-10 px-6 py-12">
+    <main class="mx-auto flex min-h-screen max-w-4xl flex-col justify-center gap-8 px-5 py-10">
         <header class="text-center">
-            <h1 class="text-5xl font-semibold tracking-tight">Burrow &amp; Borrow</h1>
-            <p class="mt-3 text-lg text-slate-300">
+            <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">Burrow &amp; Borrow</h1>
+            <p class="mt-3 text-slate-300 sm:text-lg">
                 One arena, two servers. Gopherz run on Laravel Go, Crustaceanz on Laravel Rust, and they shoot each
                 other live.
             </p>
         </header>
 
-        <section class="grid gap-6 sm:grid-cols-2">
-            {factions.map((faction) => (
-                <a
-                    href={`/play?faction=${faction.id}`}
-                    data-faction={faction.id}
-                    class={`rounded-2xl border-2 bg-slate-900/60 p-6 transition hover:bg-slate-800 ${faction.accent}`}
-                >
-                    <h2 class="text-3xl font-semibold">{faction.name}</h2>
-                    <p class="mt-1 text-sm tracking-wide text-slate-400 uppercase">{faction.stack}</p>
-                    <p class="mt-4 text-slate-200">{faction.pitch}</p>
-                </a>
-            ))}
-        </section>
+        <form action="/play" method="get" id="lobby" class="flex flex-col gap-6">
+            <label class="mx-auto flex w-full max-w-sm flex-col gap-1.5 text-sm text-slate-400">
+                Your name
+                <input
+                    name="name"
+                    id="name"
+                    maxlength="16"
+                    autocomplete="nickname"
+                    placeholder="Leave empty for a random one"
+                    class="rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-base text-slate-100 placeholder:text-slate-500"
+                />
+                <span id="name-error" class="hidden text-red-300" role="alert">
+                    Pick another name, please.
+                </span>
+            </label>
+
+            <section class="grid gap-5 sm:grid-cols-2">
+                {factions.map((faction) => (
+                    <button
+                        type="submit"
+                        name="faction"
+                        value={faction.id}
+                        data-faction={faction.id}
+                        data-stats={faction.stats}
+                        class={`rounded-2xl border-2 bg-slate-900/60 p-5 text-left transition hover:bg-slate-800 sm:p-6 ${faction.accent}`}
+                    >
+                        <span class="block text-3xl font-semibold">{faction.name}</span>
+                        <span class="mt-1 block text-sm tracking-wide text-slate-400 uppercase">{faction.stack}</span>
+                        <span class="mt-4 block text-slate-200">{faction.pitch}</span>
+                        <span class="mt-4 block text-sm text-slate-400 tabular-nums" data-live>
+                            Checking the server…
+                        </span>
+                        <span class="mt-4 inline-block rounded-lg bg-slate-800 px-4 py-1.5 text-slate-100">
+                            Play {faction.name}
+                        </span>
+                    </button>
+                ))}
+            </section>
+        </form>
     </main>
 </Layout>
+
+<script>
+    import { isOffensive } from '../lib/names';
+
+    const form = document.querySelector<HTMLFormElement>('#lobby')!;
+    const name = document.querySelector<HTMLInputElement>('#name')!;
+    const error = document.querySelector<HTMLElement>('#name-error')!;
+
+    name.value = localStorage.getItem('name') ?? '';
+    form.addEventListener('submit', (event) => {
+        const offensive = isOffensive(name.value);
+        error.classList.toggle('hidden', !offensive);
+        if (offensive) {
+            event.preventDefault();
+            name.focus();
+            return;
+        }
+        localStorage.setItem('name', name.value.trim());
+    });
+
+    async function refresh() {
+        for (const card of document.querySelectorAll<HTMLElement>('[data-stats]')) {
+            const live = card.querySelector<HTMLElement>('[data-live]')!;
+            const faction = card.dataset.faction as 'gopherz' | 'crustaceanz';
+            try {
+                const response = await fetch(card.dataset.stats!, { cache: 'no-store' });
+                const stats = await response.json();
+                const side = stats.factions[faction];
+                const meter = stats.meters[faction];
+                live.textContent =
+                    `${side.humans} playing · ${side.players - side.humans} bots · ${side.score} pts` +
+                    (meter ? ` · ${(meter.rssBytes / 2 ** 20).toFixed(0)} MiB` : '') +
+                    (stats.linkUp ? '' : ' · link down');
+            } catch {
+                live.textContent = 'Server unreachable right now';
+            }
+        }
+    }
+
+    refresh();
+    setInterval(refresh, 1000);
+</script>
