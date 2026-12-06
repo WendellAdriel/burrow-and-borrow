@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const vectorsDir = fileURLToPath(new URL('../protocol/vectors/', import.meta.url));
 
 const MAX_POSITION = 4095.9375;
+const MAX_NAME_BYTES = 16;
 const FRAME_CAPS = { players: 96, bullets: 256, powerUps: 16 };
 const HUMAN = 1;
 const SHIELD = 2;
@@ -26,13 +27,36 @@ function roundHalfAway(value) {
 }
 
 function fixed(value) {
+    if (Number.isNaN(value)) {
+        return 0;
+    }
+
     return roundHalfAway(Math.min(Math.max(value, 0), MAX_POSITION) * 16);
 }
 
+// Wraps with a bit mask, unlike the client's modulo, so a wrap bug cannot hide in both.
 function angleUnits(angle) {
-    const units = roundHalfAway((angle * 32768) / Math.PI);
+    const scaled = (angle * 32768) / Math.PI;
+    if (!Number.isFinite(scaled) || Math.abs(scaled) >= 2 ** 62) {
+        return 0;
+    }
+    const low16 = Number(BigInt(roundHalfAway(scaled)) & 0xffffn);
 
-    return ((((units + 32768) % 65536) + 65536) % 65536) - 32768;
+    return low16 >= 32768 ? low16 - 65536 : low16;
+}
+
+function cutName(name) {
+    const bytes = Buffer.from(name, 'utf8');
+    let end = Math.min(bytes.length, MAX_NAME_BYTES);
+    while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) {
+        end--;
+    }
+
+    return bytes.subarray(0, end);
+}
+
+function clampPower(power) {
+    return Math.min(Math.max(roundHalfAway(power), 0), 255);
 }
 
 function decodedPosition(value) {
@@ -85,7 +109,7 @@ function writePlayer(writer, player) {
     writer.u8(player.hp);
     writer.u8(player.flags);
     if (player.flags & HUMAN) {
-        const name = player.nameBytes ?? Buffer.from(player.name, 'utf8');
+        const name = player.nameBytes ?? cutName(player.name);
         writer.u8(name.length);
         writer.raw(name);
     }
@@ -97,7 +121,7 @@ function decodedPlayer(player) {
         x: decodedPosition(player.x),
         y: decodedPosition(player.y),
         angle: decodedAngle(player.angle),
-        name: player.flags & HUMAN ? player.name : '',
+        name: player.flags & HUMAN ? cutName(player.name).toString('utf8') : '',
     };
 }
 
@@ -207,6 +231,9 @@ const frames = {
                 { ...bot(CRUSTACEAN + 9, 5000, 10.03125, -Math.PI / 2) },
                 { ...bot(22, 3000, 2000, 7) },
                 { ...bot(23, 0.03125, 1999.96875, negativeHalfUnitAngle()) },
+                { ...bot(24, 10, 10, 1e20) },
+                { ...ada, id: 25, name: 'aaaaaaaaaaaaaaaë' },
+                { ...ada, id: 26, name: 'Zoë Zoë Zoë Zoë' },
             ]),
             tick: 4294967295,
         }),
@@ -248,7 +275,10 @@ frames.invalid = [
             powerUps: Array.from({ length: 17 }, (_, i) => ({ id: i, kind: 1, x: 10, y: 10 })),
         }).hex(),
     },
-    { name: 'name over 16 bytes', hex: frameWriter(emptyFrame([{ ...ada, name: 'abcdefghijklmnopq' }])).hex() },
+    {
+        name: 'name over 16 bytes',
+        hex: frameWriter(emptyFrame([{ ...ada, nameBytes: Buffer.from('abcdefghijklmnopq') }])).hex(),
+    },
     { name: 'name is not UTF-8', hex: frameWriter(emptyFrame([{ ...ada, nameBytes: [0xff, 0xfe] }])).hex() },
 ];
 
@@ -257,14 +287,19 @@ function inputWriter(input) {
     writer.u8(1);
     writer.u8((input.fire ? 1 : 0) | (input.special ? 2 : 0));
     writer.angle(input.moveAngle);
-    writer.u8(input.movePower);
+    writer.u8(clampPower(input.movePower));
     writer.angle(input.aimAngle);
 
     return writer;
 }
 
 function inputCase(name, value) {
-    const decoded = { ...value, moveAngle: decodedAngle(value.moveAngle), aimAngle: decodedAngle(value.aimAngle) };
+    const decoded = {
+        ...value,
+        moveAngle: decodedAngle(value.moveAngle),
+        movePower: clampPower(value.movePower),
+        aimAngle: decodedAngle(value.aimAngle),
+    };
 
     return { name, value, decoded, hex: inputWriter(value).hex() };
 }
@@ -294,6 +329,20 @@ const inputs = {
             moveAngle: 0,
             movePower: 255,
             aimAngle: negativeHalfUnitAngle(),
+        }),
+        inputCase('joystick power past the ends clamps', {
+            fire: false,
+            special: false,
+            moveAngle: 1,
+            movePower: 300.4,
+            aimAngle: 1,
+        }),
+        inputCase('joystick power rounds', {
+            fire: false,
+            special: false,
+            moveAngle: 1,
+            movePower: 127.5,
+            aimAngle: 1,
         }),
         {
             name: 'decoders ignore unknown button bits',
@@ -388,9 +437,14 @@ const links = {
         linkCase('empty tick', { tick: 0, players: [], events: [] }),
         linkCase('crustacean players clamp and wrap', {
             tick: 4294967295,
-            players: [{ ...zoe, x: 5000, y: -1, angle: Math.PI }, bot(CRUSTACEAN + 9, 10.03125, 4095.9375, -7)],
+            players: [
+                { ...zoe, x: 5000, y: -1, angle: Math.PI },
+                bot(CRUSTACEAN + 9, 10.03125, 4095.9375, -7),
+                { ...zoe, id: CRUSTACEAN + 10, name: 'ééééééééé' },
+            ],
             events: [
                 { type: 'bullet', bulletId: CRUSTACEAN + 1, shooterId: CRUSTACEAN + 9, x: 5000, y: 0, angle: -Math.PI },
+                { type: 'bullet', bulletId: CRUSTACEAN + 2, shooterId: CRUSTACEAN + 9, x: 10, y: 10, angle: -1e20 },
             ],
         }),
     ],
@@ -420,7 +474,11 @@ const links = {
         },
         {
             name: 'name over 16 bytes',
-            hex: linkWriter({ tick: 1, players: [{ ...ada, name: 'abcdefghijklmnopq' }], events: [] }).hex(),
+            hex: linkWriter({
+                tick: 1,
+                players: [{ ...ada, nameBytes: Buffer.from('abcdefghijklmnopq') }],
+                events: [],
+            }).hex(),
         },
         {
             name: 'name is not UTF-8',
