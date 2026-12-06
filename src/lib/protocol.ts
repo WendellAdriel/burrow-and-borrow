@@ -220,7 +220,7 @@ export function encodeInput({ fire, special, moveAngle, movePower, aimAngle }: I
     view.setUint8(0, INPUT_KIND);
     view.setUint8(1, (fire ? 1 : 0) | (special ? 2 : 0));
     view.setInt16(2, angleUnits(moveAngle), true);
-    view.setUint8(4, movePower);
+    view.setUint8(4, Math.min(Math.max(roundHalfAway(movePower), 0), 255));
     view.setInt16(5, angleUnits(aimAngle), true);
 
     return bytes;
