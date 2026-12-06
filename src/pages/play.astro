@@ -1,15 +1,13 @@
 ---
+import Game from '../components/Game';
 import Layout from '../layouts/Layout.astro';
 ---
 
-<Layout title="Burrow & Borrow">
-    <main class="mx-auto flex min-h-screen max-w-xl flex-col items-center justify-center gap-6 px-6 text-center">
-        <h1 class="text-4xl font-semibold tracking-tight">The arena opens soon</h1>
-        <p class="text-slate-300">
-            Both servers are being wired together. Pick your side again when the arena opens soon.
+<Layout title="Play · Burrow & Borrow">
+    <Game client:only="react" />
+    <noscript>
+        <p class="p-6 text-center">
+            Burrow &amp; Borrow needs JavaScript to play. <a href="/">Back to the factions</a>
         </p>
-        <a href="/" class="rounded-xl border border-slate-600 px-5 py-2 transition hover:bg-slate-800">
-            Back to the factions
-        </a>
-    </main>
+    </noscript>
 </Layout>
