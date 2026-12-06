@@ -41,11 +41,10 @@ const factions = [
                     maxlength="16"
                     autocomplete="nickname"
                     placeholder="Leave empty for a random one"
+                    aria-describedby="name-error"
                     class="rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-base text-slate-100 placeholder:text-slate-500"
                 />
-                <span id="name-error" class="hidden text-red-300" role="alert">
-                    Pick another name, please.
-                </span>
+                <span id="name-error" class="min-h-5 text-red-300" role="alert"></span>
             </label>
 
             <section class="grid gap-5 sm:grid-cols-2">
@@ -56,6 +55,7 @@ const factions = [
                         value={faction.id}
                         data-faction={faction.id}
                         data-stats={faction.stats}
+                        aria-label={`Play ${faction.name}`}
                         class={`rounded-2xl border-2 bg-slate-900/60 p-5 text-left transition hover:bg-slate-800 sm:p-6 ${faction.accent}`}
                     >
                         <span class="block text-3xl font-semibold">{faction.name}</span>
@@ -81,37 +81,56 @@ const factions = [
     const name = document.querySelector<HTMLInputElement>('#name')!;
     const error = document.querySelector<HTMLElement>('#name-error')!;
 
-    name.value = localStorage.getItem('name') ?? '';
+    // Storage can be blocked, for example with all cookies blocked in Safari; the name just isn't remembered.
+    try {
+        name.value = localStorage.getItem('name') ?? '';
+    } catch {}
+
     form.addEventListener('submit', (event) => {
+        // Enter in the name field submits with no faction button; the player still has to pick a side.
+        if (!event.submitter) {
+            event.preventDefault();
+            error.textContent = 'Now pick Gopherz or Crustaceanz.';
+            return;
+        }
         const offensive = isOffensive(name.value);
-        error.classList.toggle('hidden', !offensive);
+        error.textContent = offensive ? 'Pick another name, please.' : '';
+        name.setAttribute('aria-invalid', String(offensive));
         if (offensive) {
             event.preventDefault();
             name.focus();
             return;
         }
-        localStorage.setItem('name', name.value.trim());
+        try {
+            localStorage.setItem('name', name.value.trim());
+        } catch {}
     });
 
-    async function refresh() {
-        for (const card of document.querySelectorAll<HTMLElement>('[data-stats]')) {
-            const live = card.querySelector<HTMLElement>('[data-live]')!;
-            const faction = card.dataset.faction as 'gopherz' | 'crustaceanz';
-            try {
-                const response = await fetch(card.dataset.stats!, { cache: 'no-store' });
-                const stats = await response.json();
-                const side = stats.factions[faction];
-                const meter = stats.meters[faction];
-                live.textContent =
-                    `${side.humans} playing · ${side.players - side.humans} bots · ${side.score} pts` +
-                    (meter ? ` · ${(meter.rssBytes / 2 ** 20).toFixed(0)} MiB` : '') +
-                    (stats.linkUp ? '' : ' · link down');
-            } catch {
-                live.textContent = 'Server unreachable right now';
+    async function show(card: HTMLElement) {
+        const live = card.querySelector<HTMLElement>('[data-live]')!;
+        const faction = card.dataset.faction as 'gopherz' | 'crustaceanz';
+        try {
+            const response = await fetch(card.dataset.stats!, { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+            if (!response.ok) {
+                throw new Error(`stats answered ${response.status}`);
             }
+            const stats = await response.json();
+            const side = stats.factions[faction];
+            const meter = stats.meters[faction];
+            live.textContent =
+                `${side.humans} playing · ${side.players - side.humans} bots · ${side.score} pts` +
+                (meter ? ` · ${(meter.rssBytes / 2 ** 20).toFixed(0)} MiB` : '') +
+                (stats.linkUp ? '' : ' · link down');
+        } catch {
+            live.textContent = 'Server unreachable right now';
         }
     }
 
+    // Each refresh waits for the last, so a slow server never piles up requests.
+    async function refresh() {
+        await Promise.all([...document.querySelectorAll<HTMLElement>('[data-stats]')].map(show));
+        setTimeout(refresh, 1000);
+    }
+
     refresh();
-    setInterval(refresh, 1000);
 </script>
