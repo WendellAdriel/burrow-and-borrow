@@ -529,6 +529,25 @@ const text = {
         { type: 'scores', players: [{ id: CRUSTACEAN + 3, name: 'Ferris #3', score: 22, bot: true }] },
         { type: 'meter', meter: crustaceanzMeter },
     ],
+    stats: [
+        {
+            linkUp: true,
+            linkRttMillis: 37.1,
+            factions: {
+                gopherz: { score: 120, players: 21, humans: 1 },
+                crustaceanz: { score: 95, players: 21, humans: 0 },
+            },
+            meters: { gopherz: gopherzMeter, crustaceanz: crustaceanzMeter },
+        },
+        {
+            linkUp: false,
+            factions: {
+                gopherz: { score: 120, players: 20, humans: 0 },
+                crustaceanz: { score: 0, players: 0, humans: 0 },
+            },
+            meters: { gopherz: gopherzMeter },
+        },
+    ],
 };
 
 mkdirSync(vectorsDir, { recursive: true });
