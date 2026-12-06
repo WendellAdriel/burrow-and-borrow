@@ -7,7 +7,12 @@ const MAX_PLAYERS = 96;
 const MAX_BULLETS = 256;
 const MAX_POWER_UPS = 16;
 const MAX_NAME_BYTES = 16;
-const HUMAN = 1;
+
+/** Player record flags. */
+export const FLAG = { human: 1, shield: 2, protected: 4, speed: 8, rapid: 16 } as const;
+/** Frame header flags. */
+export const FRAME_LINK_UP = 1;
+export const MAX_HP = 100;
 
 export type Faction = 'gopherz' | 'crustaceanz';
 
@@ -165,7 +170,7 @@ function readPlayer(reader: Reader): Player {
     const angle = reader.angle();
     const hp = reader.u8();
     const flags = reader.u8();
-    const name = flags & HUMAN ? reader.name() : '';
+    const name = flags & FLAG.human ? reader.name() : '';
 
     return { id, x, y, angle, hp, flags, name };
 }

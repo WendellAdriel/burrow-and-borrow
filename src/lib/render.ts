@@ -1,5 +1,5 @@
 import map from '../../protocol/map.json';
-import type { Bullet, Player, PowerUp } from './protocol';
+import { FLAG, MAX_HP, factionOf, type Bullet, type Player, type PowerUp } from './protocol';
 
 export const COLORS = {
     gopherz: '#22d3ee',
@@ -15,11 +15,6 @@ const PLAYER_RADIUS = 20;
 const BULLET_RADIUS = 4;
 const POWER_UP_RADIUS = 15;
 const GRID = 100;
-const MAX_HP = 100;
-
-const HUMAN = 1;
-const SHIELD = 2;
-const PROTECTED = 4;
 
 export interface Scene {
     players: Player[];
@@ -31,7 +26,7 @@ export interface Scene {
     now: number;
 }
 
-/** Units per CSS pixel: about 900 units across the screen's short side, so phones and desktops see a fair share. */
+/** CSS pixels per arena unit: about 900 units across the screen's short side, so phones and desktops see a fair share. */
 export function zoom(width: number, height: number): number {
     return Math.min(Math.max(Math.min(width, height) / 900, 0.35), 1.2);
 }
@@ -68,11 +63,13 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
         dpr * (width / 2 - cameraX * scale),
         dpr * (height / 2 - cameraY * scale),
     );
+    // The margin covers a player's name label, which keeps its screen size at any zoom.
+    const margin = 60 + 150 / scale;
     const view = {
-        left: cameraX - width / 2 / scale - 60,
-        right: cameraX + width / 2 / scale + 60,
-        top: cameraY - height / 2 / scale - 60,
-        bottom: cameraY + height / 2 / scale + 60,
+        left: cameraX - width / 2 / scale - margin,
+        right: cameraX + width / 2 / scale + margin,
+        top: cameraY - height / 2 / scale - margin,
+        bottom: cameraY + height / 2 / scale + margin,
     };
     const visible = (x: number, y: number) => x > view.left && x < view.right && y > view.top && y < view.bottom;
 
@@ -153,13 +150,13 @@ function drawPowerUp(ctx: CanvasRenderingContext2D, powerUp: PowerUp, now: numbe
 }
 
 function drawPlayer(ctx: CanvasRenderingContext2D, player: Player, isMe: boolean, scale: number, now: number) {
-    const crab = player.id >>> 31 === 1;
+    const crab = factionOf(player.id) === 'crustaceanz';
     const color = crab ? COLORS.crustaceanz : COLORS.gopherz;
-    const human = (player.flags & HUMAN) !== 0;
+    const human = (player.flags & FLAG.human) !== 0;
     const { x, y, angle } = player;
 
     // Spawn protection blinks the player; bots are faded so humans stand out.
-    const blink = (player.flags & PROTECTED) !== 0 && Math.floor(now / 150) % 2 === 0;
+    const blink = (player.flags & FLAG.protected) !== 0 && Math.floor(now / 150) % 2 === 0;
     ctx.globalAlpha = (human ? 1 : 0.55) * (blink ? 0.45 : 1);
 
     ctx.strokeStyle = color;
@@ -190,7 +187,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: Player, isMe: boolean
     }
     ctx.globalAlpha = 1;
 
-    if ((player.flags & SHIELD) !== 0) {
+    if ((player.flags & FLAG.shield) !== 0) {
         ctx.strokeStyle = 'rgba(196, 181, 253, 0.9)';
         ctx.lineWidth = 4;
         ctx.beginPath();

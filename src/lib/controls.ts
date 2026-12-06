@@ -15,7 +15,7 @@ const DIRECTIONS: Record<string, [number, number]> = {
 };
 
 /** Desktop controls: WASD or arrows walk, the mouse aims, the button fires, and Space uses the special. */
-export function keyboardInput(keys: ReadonlySet<string>, aimAngle: number, firing: boolean, special: boolean): Input {
+export function keyboardInput(keys: ReadonlySet<string>, aimAngle: number, firing: boolean): Input {
     let dx = 0;
     let dy = 0;
     for (const key of keys) {
@@ -29,7 +29,7 @@ export function keyboardInput(keys: ReadonlySet<string>, aimAngle: number, firin
 
     return {
         fire: firing,
-        special: special || keys.has('Space'),
+        special: keys.has('Space'),
         moveAngle: moving ? Math.atan2(dy, dx) : 0,
         movePower: moving ? 255 : 0,
         aimAngle,
