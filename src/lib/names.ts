@@ -9,7 +9,6 @@ const OFFENSIVE_PARTS = [
     'fuck',
     'hitler',
     'jizz',
-    'nazi',
     'nigg',
     'penis',
     'porn',
@@ -37,6 +36,8 @@ const OFFENSIVE_WORDS = new Set([
     'fag',
     'fags',
     'kike',
+    'nazi',
+    'nazis',
     'rape',
     'spic',
     'tit',
@@ -60,11 +61,12 @@ const LOOKALIKES: Record<string, string> = {
 
 /** Whether `name` reads as a slur or profanity once its lookalike characters become the letters they stand for. */
 export function isOffensive(name: string): boolean {
-    // Digits with no lookalike are dropped rather than splitting a word, so "fu2ck" still reads as one.
+    // Digits with no lookalike, in any script, and combining marks are dropped rather than splitting a
+    // word, so "fu2ck" still reads as one and "İ" reads as "i" once lowercased.
     const plain = [...name.toLowerCase()]
         .map((char) => LOOKALIKES[char] ?? char)
         .join('')
-        .replace(/\d/g, '');
+        .replace(/[\p{Nd}\p{M}]/gu, '');
     const words = spelledOut(plain.split(/[^\p{L}]+/u).filter(Boolean));
 
     return words.some((word) => OFFENSIVE_WORDS.has(word) || OFFENSIVE_PARTS.some((part) => word.includes(part)));

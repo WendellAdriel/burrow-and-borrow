@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import nameVectors from '../protocol/vectors/names.json';
 import { keyboardInput, stick } from '../src/lib/controls';
 import { interpolate } from '../src/lib/interpolate';
 import { isOffensive } from '../src/lib/names';
@@ -95,15 +96,10 @@ describe('servers', () => {
 });
 
 describe('names', () => {
-    test('rejects slurs and profanity hidden by lookalikes, dots, digits, or spaces', () => {
-        for (const name of ['n.a.z.i', 'sh1t head', 'f u c k', 'fu2ck', 'Big Ass', 'WH0RE']) {
-            expect(isOffensive(name), name).toBe(true);
-        }
-    });
-
-    test('allows ordinary names that contain a short bad word', () => {
-        for (const name of ['Push It', 'Cass', 'Peacock', 'Scunthorpe', 'Ferris', 'Ada']) {
-            expect(isOffensive(name), name).toBe(false);
+    test('agrees with both servers on every shared name vector', () => {
+        for (const { name, offensive } of nameVectors.cases) {
+            expect(isOffensive(name), name).toBe(offensive);
         }
     });
 });
+
