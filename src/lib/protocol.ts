@@ -214,7 +214,7 @@ export function decodeFrame(buffer: ArrayBuffer): Frame {
     return { tick, flags, special, respawn, score, players, bullets, powerUps };
 }
 
-export function encodeInput({ fire, special, moveAngle, movePower, aimAngle }: Input): Uint8Array {
+export function encodeInput({ fire, special, moveAngle, movePower, aimAngle }: Input): Uint8Array<ArrayBuffer> {
     const bytes = new Uint8Array(7);
     const view = new DataView(bytes.buffer);
     view.setUint8(0, INPUT_KIND);
