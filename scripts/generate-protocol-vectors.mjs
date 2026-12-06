@@ -550,7 +550,26 @@ const text = {
     ],
 };
 
+// Hand-picked, so every repo's filter is held to the same answers, including on non-ASCII digits and
+// combining marks, where language runtimes disagree.
+const names = {
+    cases: [
+        ...['n.a.z.i', 'sh1t head', 'f u c k', 'fu2ck', 'Big Ass', 'WH0RE', 'nazis'].map((name) => ({
+            name,
+            offensive: true,
+        })),
+        { name: 'fu\uff12ck', offensive: true },
+        { name: 'fu\u0663ck', offensive: true },
+        { name: 'sh\u0130t', offensive: true },
+        { name: 'f\u0345 u c k', offensive: true },
+        ...['Push It', 'Cass', 'Peacock', 'Scunthorpe', 'Ferris', 'Ada', 'Nazir', 'Zoe\u0308'].map((name) => ({
+            name,
+            offensive: false,
+        })),
+    ],
+};
+
 mkdirSync(vectorsDir, { recursive: true });
-for (const [file, vectors] of Object.entries({ frame: frames, input: inputs, link: links, text })) {
+for (const [file, vectors] of Object.entries({ frame: frames, input: inputs, link: links, names, text })) {
     writeFileSync(`${vectorsDir}${file}.json`, `${JSON.stringify(vectors, null, 4)}\n`);
 }
