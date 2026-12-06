@@ -1,5 +1,10 @@
 import type { Input } from './protocol';
 
+/** The protocol asks for input at least this often, which also keeps Cloud from closing an idle socket. */
+export const RESEND_MS = 100;
+/** Other changes go out at most 40 times a second, well inside the servers' message budget. */
+const MIN_SEND_MS = 25;
+
 /** The share of a stick's radius that counts as resting. */
 const DEAD_ZONE = 0.15;
 
@@ -45,4 +50,18 @@ export function stick(dx: number, dy: number, radius: number): { angle: number; 
     }
 
     return { angle: Math.atan2(dy, dx), power: Math.round(((reach - DEAD_ZONE) / (1 - DEAD_ZONE)) * 255) };
+}
+
+/** Whether encoded input should go out `elapsedMs` after the `last` send: a new fire or special press at
+ * once, so a short tap is not lost, other changes after MIN_SEND_MS, and unchanged input as a keepalive. */
+export function sendDue(last: Uint8Array | null, next: Uint8Array, elapsedMs: number): boolean {
+    if (!last) {
+        return true;
+    }
+    if (next.every((byte, index) => byte === last[index])) {
+        return elapsedMs >= RESEND_MS;
+    }
+
+    // Byte 1 holds the fire and special flags.
+    return (next[1] & ~last[1]) !== 0 || elapsedMs >= MIN_SEND_MS;
 }

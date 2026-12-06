@@ -1,4 +1,4 @@
-import { keyboardInput, stick } from './controls';
+import { keyboardInput, RESEND_MS, sendDue, stick } from './controls';
 import { interpolate } from './interpolate';
 import {
     FLAG,
@@ -16,10 +16,6 @@ import {
 import { draw } from './render';
 
 const FRAME_MS = 50;
-/** The protocol asks for input at least this often, which also keeps Cloud from closing an idle socket. */
-const RESEND_MS = 100;
-/** And at most 40 times a second; servers close a socket past 60. */
-const MIN_SEND_MS = 25;
 const BULLET_SPEED = 900;
 const POWER_UP_SECONDS = 8;
 export const STICK_RADIUS = 56;
@@ -95,7 +91,7 @@ export function play(
     let previous: Frame | null = null;
     let latest: Frame | null = null;
     let latestAt = 0;
-    let lastSent = '';
+    let lastSent: Uint8Array | null = null;
     let lastSentAt = 0;
     let aimAngle = 0;
     let effects = { speedSince: 0, rapidSince: 0 };
@@ -103,7 +99,7 @@ export function play(
     function connect() {
         me = 0;
         previous = latest = null;
-        lastSent = '';
+        lastSent = null;
         socket = new WebSocket(url);
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => socket?.send(encodeJoin(name));
@@ -172,12 +168,10 @@ export function play(
             return;
         }
         const bytes = encodeInput(input());
-        const key = bytes.join(',');
         const now = performance.now();
-        const due = key !== lastSent ? now - lastSentAt >= MIN_SEND_MS : now - lastSentAt >= RESEND_MS;
-        if (force || due) {
+        if (force || sendDue(lastSent, bytes, now - lastSentAt)) {
             socket.send(bytes);
-            lastSent = key;
+            lastSent = bytes;
             lastSentAt = now;
         }
     }

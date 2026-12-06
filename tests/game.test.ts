@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import nameVectors from '../protocol/vectors/names.json';
-import { keyboardInput, stick } from '../src/lib/controls';
+import { keyboardInput, sendDue, stick } from '../src/lib/controls';
 import { interpolate } from '../src/lib/interpolate';
 import { isOffensive } from '../src/lib/names';
-import type { Frame, Player } from '../src/lib/protocol';
+import { encodeInput, type Frame, type Input, type Player } from '../src/lib/protocol';
 import { serverFor } from '../src/lib/servers';
 
 function player(id: number, x: number, y: number, angle = 0): Player {
@@ -103,3 +103,27 @@ describe('names', () => {
     });
 });
 
+describe('sending input', () => {
+    const idle: Input = { fire: false, special: false, moveAngle: 0, movePower: 0, aimAngle: 0 };
+    const bytes = (input: Partial<Input>) => encodeInput({ ...idle, ...input });
+
+    test('sends the first input at once', () => {
+        expect(sendDue(null, bytes({}), 0)).toBe(true);
+    });
+
+    test('holds other changes for 25 ms, so a moving mouse sends at most 40 a second', () => {
+        expect(sendDue(bytes({}), bytes({ aimAngle: 1 }), 24)).toBe(false);
+        expect(sendDue(bytes({}), bytes({ aimAngle: 1 }), 25)).toBe(true);
+        expect(sendDue(bytes({ fire: true }), bytes({}), 5)).toBe(false);
+    });
+
+    test('sends a new press at once, so a short tap is not lost', () => {
+        expect(sendDue(bytes({ aimAngle: 1 }), bytes({ aimAngle: 2, fire: true }), 5)).toBe(true);
+        expect(sendDue(bytes({ fire: true }), bytes({ fire: true, special: true }), 5)).toBe(true);
+    });
+
+    test('repeats unchanged input every 100 ms as a keepalive', () => {
+        expect(sendDue(bytes({ fire: true }), bytes({ fire: true }), 99)).toBe(false);
+        expect(sendDue(bytes({ fire: true }), bytes({ fire: true }), 100)).toBe(true);
+    });
+});
