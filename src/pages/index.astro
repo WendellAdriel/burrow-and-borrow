@@ -30,19 +30,17 @@ const factions = [
         </header>
 
         <section class="grid gap-6 sm:grid-cols-2">
-            {
-                factions.map((faction) => (
-                    <a
-                        href={`/play?faction=${faction.id}`}
-                        data-faction={faction.id}
-                        class={`rounded-2xl border-2 bg-slate-900/60 p-6 transition hover:bg-slate-800 ${faction.accent}`}
-                    >
-                        <h2 class="text-3xl font-semibold">{faction.name}</h2>
-                        <p class="mt-1 text-sm tracking-wide text-slate-400 uppercase">{faction.stack}</p>
-                        <p class="mt-4 text-slate-200">{faction.pitch}</p>
-                    </a>
-                ))
-            }
+            {factions.map((faction) => (
+                <a
+                    href={`/play?faction=${faction.id}`}
+                    data-faction={faction.id}
+                    class={`rounded-2xl border-2 bg-slate-900/60 p-6 transition hover:bg-slate-800 ${faction.accent}`}
+                >
+                    <h2 class="text-3xl font-semibold">{faction.name}</h2>
+                    <p class="mt-1 text-sm tracking-wide text-slate-400 uppercase">{faction.stack}</p>
+                    <p class="mt-4 text-slate-200">{faction.pitch}</p>
+                </a>
+            ))}
         </section>
     </main>
 </Layout>
