@@ -1,0 +1,100 @@
+import { describe, expect, test } from 'vitest';
+import { keyboardInput, stick } from '../src/lib/controls';
+import { interpolate } from '../src/lib/interpolate';
+import { isOffensive } from '../src/lib/names';
+import type { Frame, Player } from '../src/lib/protocol';
+import { serverFor } from '../src/lib/servers';
+
+function player(id: number, x: number, y: number, angle = 0): Player {
+    return { id, x, y, angle, hp: 100, flags: 0, name: '' };
+}
+
+function frame(players: Player[]): Frame {
+    return { tick: 1, flags: 0, special: 0, respawn: 0, score: 0, players, bullets: [], powerUps: [] };
+}
+
+describe('interpolate', () => {
+    test('moves players part of the way from the previous frame to the next', () => {
+        const players = interpolate(frame([player(1, 100, 200)]), frame([player(1, 200, 100)]), 0.25);
+
+        expect(players[0]).toMatchObject({ id: 1, x: 125, y: 175 });
+    });
+
+    test('turns the short way across the back of the circle', () => {
+        const [turned] = interpolate(frame([player(1, 0, 0, 3)]), frame([player(1, 0, 0, -3)]), 0.5);
+
+        expect(Math.abs(turned.angle)).toBeCloseTo(Math.PI, 5);
+    });
+
+    test('shows a player new in the next frame where it is, and stops at the next frame', () => {
+        const players = interpolate(frame([]), frame([player(2, 300, 400)]), 0.5);
+        const overshoot = interpolate(frame([player(1, 0, 0)]), frame([player(1, 100, 0)]), 3);
+
+        expect(players[0]).toMatchObject({ id: 2, x: 300, y: 400 });
+        expect(overshoot[0].x).toBe(100);
+    });
+});
+
+describe('keyboard and mouse', () => {
+    test('W and D walk up and to the right at full power', () => {
+        const input = keyboardInput(new Set(['KeyW', 'KeyD']), 1, false, false);
+
+        expect(input.moveAngle).toBeCloseTo(-Math.PI / 4);
+        expect(input).toMatchObject({ movePower: 255, aimAngle: 1, fire: false, special: false });
+    });
+
+    test('arrow keys walk too, and opposite keys cancel out', () => {
+        expect(keyboardInput(new Set(['ArrowDown']), 0, false, false).moveAngle).toBeCloseTo(Math.PI / 2);
+        expect(keyboardInput(new Set(['KeyA', 'KeyD']), 0, false, false).movePower).toBe(0);
+    });
+
+    test('the mouse button fires and Space uses the special', () => {
+        expect(keyboardInput(new Set(['Space']), 0, true, false)).toMatchObject({ fire: true, special: true });
+        expect(keyboardInput(new Set(), 0, false, true)).toMatchObject({ fire: false, special: true });
+    });
+});
+
+describe('touch stick', () => {
+    test('ignores small movements inside the dead zone', () => {
+        expect(stick(5, 5, 60).power).toBe(0);
+    });
+
+    test('scales power with distance and caps it at the rim', () => {
+        const half = stick(0, 30, 60);
+
+        expect(half.angle).toBeCloseTo(Math.PI / 2);
+        expect(half.power).toBeGreaterThan(100);
+        expect(half.power).toBeLessThan(160);
+        expect(stick(-200, 0, 60)).toMatchObject({ angle: Math.PI, power: 255 });
+    });
+});
+
+describe('servers', () => {
+    test('uses the build-time URL for the picked faction', () => {
+        const env = { PUBLIC_GOPHERZ_URL: 'https://go.test/', PUBLIC_CRUSTACEANZ_URL: 'http://localhost:8102' };
+
+        expect(serverFor('gopherz', env)).toEqual({ socket: 'wss://go.test/ws', stats: 'https://go.test/stats' });
+        expect(serverFor('crustaceanz', env)).toEqual({
+            socket: 'ws://localhost:8102/ws',
+            stats: 'http://localhost:8102/stats',
+        });
+    });
+
+    test('falls back to the Laravel Cloud servers', () => {
+        expect(serverFor('crustaceanz', {}).socket).toBe('wss://crustaceanz.laravel.cloud/ws');
+    });
+});
+
+describe('names', () => {
+    test('rejects slurs and profanity hidden by lookalikes, dots, or spaces', () => {
+        for (const name of ['n.a.z.i', 'sh1t head', 'f u c k', 'Big Ass', 'WH0RE']) {
+            expect(isOffensive(name), name).toBe(true);
+        }
+    });
+
+    test('allows ordinary names that contain a short bad word', () => {
+        for (const name of ['Push It', 'Cass', 'Peacock', 'Scunthorpe', 'Ferris', 'Ada']) {
+            expect(isOffensive(name), name).toBe(false);
+        }
+    });
+});
