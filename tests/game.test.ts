@@ -117,9 +117,13 @@ describe('sending input', () => {
         expect(sendDue(bytes({ fire: true }), bytes({}), 5)).toBe(false);
     });
 
-    test('sends a new press at once, so a short tap is not lost', () => {
-        expect(sendDue(bytes({ aimAngle: 1 }), bytes({ aimAngle: 2, fire: true }), 5)).toBe(true);
-        expect(sendDue(bytes({ fire: true }), bytes({ fire: true, special: true }), 5)).toBe(true);
+    test('sends a new press after 10 ms, so a short tap is not lost', () => {
+        expect(sendDue(bytes({ aimAngle: 1 }), bytes({ aimAngle: 2, fire: true }), 10)).toBe(true);
+        expect(sendDue(bytes({ fire: true }), bytes({ fire: true, special: true }), 10)).toBe(true);
+    });
+
+    test('caps presses at 100 a second, so toggling buttons every frame cannot flood the server', () => {
+        expect(sendDue(bytes({ fire: true }), bytes({ special: true }), 9)).toBe(false);
     });
 
     test('repeats unchanged input every 100 ms as a keepalive', () => {
