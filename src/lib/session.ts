@@ -18,6 +18,8 @@ import { draw } from './render';
 const FRAME_MS = 50;
 /** The protocol asks for input at least this often, which also keeps Cloud from closing an idle socket. */
 const RESEND_MS = 100;
+/** And at most 40 times a second; servers close a socket past 60. */
+const MIN_SEND_MS = 25;
 const BULLET_SPEED = 900;
 const POWER_UP_SECONDS = 8;
 export const STICK_RADIUS = 56;
@@ -172,7 +174,8 @@ export function play(
         const bytes = encodeInput(input());
         const key = bytes.join(',');
         const now = performance.now();
-        if (force || key !== lastSent || now - lastSentAt >= RESEND_MS) {
+        const due = key !== lastSent ? now - lastSentAt >= MIN_SEND_MS : now - lastSentAt >= RESEND_MS;
+        if (force || due) {
             socket.send(bytes);
             lastSent = key;
             lastSentAt = now;
