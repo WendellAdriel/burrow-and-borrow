@@ -26,6 +26,15 @@ describe('interpolate', () => {
         expect(Math.abs(turned.angle)).toBeCloseTo(Math.PI, 5);
     });
 
+    test('does not slide a player who respawned or jumped across the map', () => {
+        const dead = { ...player(1, 2000, 1000), hp: 0 };
+        const [respawned] = interpolate(frame([dead]), frame([player(1, 150, 1000)]), 0.5);
+        const [jumped] = interpolate(frame([player(2, 0, 0)]), frame([player(2, 600, 0)]), 0.5);
+
+        expect(respawned.x).toBe(150);
+        expect(jumped.x).toBe(600);
+    });
+
     test('shows a player new in the next frame where it is, and stops at the next frame', () => {
         const players = interpolate(frame([]), frame([player(2, 300, 400)]), 0.5);
         const overshoot = interpolate(frame([player(1, 0, 0)]), frame([player(1, 100, 0)]), 3);
@@ -37,20 +46,20 @@ describe('interpolate', () => {
 
 describe('keyboard and mouse', () => {
     test('W and D walk up and to the right at full power', () => {
-        const input = keyboardInput(new Set(['KeyW', 'KeyD']), 1, false, false);
+        const input = keyboardInput(new Set(['KeyW', 'KeyD']), 1, false);
 
         expect(input.moveAngle).toBeCloseTo(-Math.PI / 4);
         expect(input).toMatchObject({ movePower: 255, aimAngle: 1, fire: false, special: false });
     });
 
     test('arrow keys walk too, and opposite keys cancel out', () => {
-        expect(keyboardInput(new Set(['ArrowDown']), 0, false, false).moveAngle).toBeCloseTo(Math.PI / 2);
-        expect(keyboardInput(new Set(['KeyA', 'KeyD']), 0, false, false).movePower).toBe(0);
+        expect(keyboardInput(new Set(['ArrowDown']), 0, false).moveAngle).toBeCloseTo(Math.PI / 2);
+        expect(keyboardInput(new Set(['KeyA', 'KeyD']), 0, false).movePower).toBe(0);
     });
 
     test('the mouse button fires and Space uses the special', () => {
-        expect(keyboardInput(new Set(['Space']), 0, true, false)).toMatchObject({ fire: true, special: true });
-        expect(keyboardInput(new Set(), 0, false, true)).toMatchObject({ fire: false, special: true });
+        expect(keyboardInput(new Set(['Space']), 0, true)).toMatchObject({ fire: true, special: true });
+        expect(keyboardInput(new Set(), 0, false)).toMatchObject({ fire: false, special: false });
     });
 });
 
@@ -86,8 +95,8 @@ describe('servers', () => {
 });
 
 describe('names', () => {
-    test('rejects slurs and profanity hidden by lookalikes, dots, or spaces', () => {
-        for (const name of ['n.a.z.i', 'sh1t head', 'f u c k', 'Big Ass', 'WH0RE']) {
+    test('rejects slurs and profanity hidden by lookalikes, dots, digits, or spaces', () => {
+        for (const name of ['n.a.z.i', 'sh1t head', 'f u c k', 'fu2ck', 'Big Ass', 'WH0RE']) {
             expect(isOffensive(name), name).toBe(true);
         }
     });

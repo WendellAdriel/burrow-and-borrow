@@ -60,7 +60,11 @@ const LOOKALIKES: Record<string, string> = {
 
 /** Whether `name` reads as a slur or profanity once its lookalike characters become the letters they stand for. */
 export function isOffensive(name: string): boolean {
-    const plain = [...name.toLowerCase()].map((char) => LOOKALIKES[char] ?? char).join('');
+    // Digits with no lookalike are dropped rather than splitting a word, so "fu2ck" still reads as one.
+    const plain = [...name.toLowerCase()]
+        .map((char) => LOOKALIKES[char] ?? char)
+        .join('')
+        .replace(/\d/g, '');
     const words = spelledOut(plain.split(/[^\p{L}]+/u).filter(Boolean));
 
     return words.some((word) => OFFENSIVE_WORDS.has(word) || OFFENSIVE_PARTS.some((part) => word.includes(part)));
