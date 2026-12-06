@@ -8,16 +8,19 @@ interface Props {
 const { title } = Astro.props;
 const description =
     'A Go vs Rust arena shooter: Gopherz and Crustaceanz share one arena, each faction run by its own Laravel Go or Laravel Rust server.';
-const image = new URL('/og.jpg', Astro.site).href;
+// Builds set `site`; a page rendered without one, as in tests, falls back to its own URL.
+const base = Astro.site ?? Astro.url;
+const image = new URL('/og.jpg', base).href;
+const canonical = new URL(Astro.url.pathname, base).href;
 ---
 
 <html lang="en">
     <head>
         <meta charset="utf-8" />
-        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" href="/icon.png" type="image/png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site).href} />
+        <link rel="canonical" href={canonical} />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#0b1020" />
         <meta name="generator" content={Astro.generator} />
@@ -27,7 +30,7 @@ const image = new URL('/og.jpg', Astro.site).href;
         <meta property="og:site_name" content="Burrow & Borrow" />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
-        <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site).href} />
+        <meta property="og:url" content={canonical} />
         <meta property="og:image" content={image} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
