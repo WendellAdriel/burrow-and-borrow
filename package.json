@@ -12,7 +12,8 @@
         "test": "vitest run",
         "lint": "astro check && prettier --check .",
         "format": "prettier --write .",
-        "astro": "astro"
+        "astro": "astro",
+        "vectors": "node scripts/generate-protocol-vectors.mjs && prettier --write protocol"
     },
     "dependencies": {
         "@tailwindcss/vite": "^4.3.5",
