@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isOffensive } from '../lib/names';
 import { MAX_HP, type Faction, type FactionScore, type Meter, type ServerMessage } from '../lib/protocol';
+import { drawScoreCard, type Score } from '../lib/scorecard';
 import { serverFor } from '../lib/servers';
 import { newControls, play, type Hud, type Status } from '../lib/session';
 import TouchControls from './TouchControls';
@@ -8,6 +9,7 @@ import TouchControls from './TouchControls';
 type Scores = Extract<ServerMessage, { type: 'scores' }>;
 type Meters = Extract<ServerMessage, { type: 'meter' }>;
 type Death = Extract<ServerMessage, { type: 'death' }>;
+type Welcome = Extract<ServerMessage, { type: 'welcome' }>;
 
 const FACTION_NAMES: Record<Faction, string> = { gopherz: 'Gopherz', crustaceanz: 'Crustaceanz' };
 const SPECIALS: Record<Faction, string> = { gopherz: 'Goroutine Burst', crustaceanz: 'Borrow Checker' };
@@ -35,6 +37,8 @@ export default function Game() {
     const [scores, setScores] = useState<Scores | null>(null);
     const [meters, setMeters] = useState<Meters | null>(null);
     const [death, setDeath] = useState<Death | null>(null);
+    const [share, setShare] = useState<Score | null>(null);
+    const session = useRef<{ welcome: Welcome; joinedAt: number; score: number } | null>(null);
 
     useEffect(() => {
         const { faction, name } = settings();
@@ -45,13 +49,18 @@ export default function Game() {
         const stop = play(serverFor(faction).socket, name, canvas.current!, controls.current, touch, {
             status: (status, notice) => setStatus({ status, notice }),
             hud: (hud) => {
+                if (session.current) {
+                    session.current.score = hud.score;
+                }
                 setHud(hud);
                 if (!hud.respawn) {
                     setDeath(null);
                 }
             },
             message: (message) => {
-                if (message.type === 'death') {
+                if (message.type === 'welcome') {
+                    session.current = { welcome: message, joinedAt: performance.now(), score: 0 };
+                } else if (message.type === 'death') {
                     setDeath(message);
                 } else if (message.type === 'scores') {
                     setScores(message);
@@ -75,6 +84,23 @@ export default function Game() {
     }, []);
 
     const otherSide: Faction = faction === 'gopherz' ? 'crustaceanz' : 'gopherz';
+
+    /** Freezes the session's score as it stood at this death, for the score card. */
+    const shareDeath = (death: Death) => {
+        const current = session.current;
+        if (!current) {
+            return;
+        }
+        setShare({
+            name: current.welcome.name,
+            id: current.welcome.id,
+            faction: current.welcome.faction,
+            score: current.score,
+            seconds: (performance.now() - current.joinedAt) / 1000,
+            killer: death.killer,
+            killerFaction: death.killerFaction,
+        });
+    };
 
     return (
         <div className="fixed inset-0 overflow-hidden bg-[#0b1020] select-none" style={{ touchAction: 'none' }}>
@@ -131,8 +157,19 @@ export default function Game() {
                         Taken out by <span className={FACTION_TEXT[death.killerFaction]}>{death.killer}</span>
                     </p>
                     <p className="text-slate-400">Back in {Math.ceil(hud.respawn)}s</p>
+                    {!share && (
+                        <button
+                            type="button"
+                            onClick={() => shareDeath(death)}
+                            className="pointer-events-auto mt-1 rounded-lg bg-yellow-400 px-4 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-yellow-300"
+                        >
+                            Share your score
+                        </button>
+                    )}
                 </Overlay>
             )}
+
+            {share && <ShareScore score={share} onClose={() => setShare(null)} />}
 
             {status.status !== 'playing' && (
                 <Overlay>
@@ -248,6 +285,74 @@ function MeterPanel({ meters, linkUp }: { meters: Meters | null; linkUp: boolean
                     ? `link ${meters.linkRttMillis.toFixed(0)} ms`
                     : 'link down'}
             </p>
+        </div>
+    );
+}
+
+/** Previews the score card with buttons to download it or copy it for pasting into a post. It
+ * stays open after the respawn until the player closes it. */
+function ShareScore({ score, onClose }: { score: Score; onClose: () => void }) {
+    const [card, setCard] = useState<{ blob: Blob; url: string } | null>(null);
+    const [status, setStatus] = useState('');
+    const canCopy = typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write !== undefined;
+
+    useEffect(() => {
+        let url = '';
+        drawScoreCard(score)
+            .then((blob) => {
+                url = URL.createObjectURL(blob);
+                setCard({ blob, url });
+            })
+            .catch(() => setStatus('The score card could not be drawn.'));
+
+        return () => URL.revokeObjectURL(url);
+    }, [score]);
+
+    const copy = () => {
+        if (!card) {
+            return;
+        }
+        navigator.clipboard
+            .write([new ClipboardItem({ 'image/png': card.blob })])
+            .then(() => setStatus('Copied. Paste it into your post.'))
+            .catch(() => setStatus('Copying was blocked. Download it instead.'));
+    };
+
+    const buttonClass =
+        'rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-yellow-400 disabled:opacity-50';
+
+    return (
+        <div
+            role="dialog"
+            aria-label="Share your score"
+            className="absolute top-1/2 left-1/2 flex w-[min(26rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-2xl bg-slate-900/95 p-4 shadow-2xl"
+        >
+            <div className="aspect-[1200/630] w-full overflow-hidden rounded-lg bg-slate-800">
+                {card && <img src={card.url} alt={`Score card: ${score.score} points`} className="h-full w-full" />}
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+                <a
+                    href={card?.url}
+                    download="burrow-and-borrow-score.png"
+                    aria-disabled={!card}
+                    className={`${buttonClass} ${card ? '' : 'pointer-events-none opacity-50'}`}
+                >
+                    Download
+                </a>
+                {canCopy && (
+                    <button type="button" onClick={copy} disabled={!card} className={buttonClass}>
+                        Copy image
+                    </button>
+                )}
+                <button type="button" onClick={onClose} className={buttonClass}>
+                    Back to the fight
+                </button>
+            </div>
+            {status && (
+                <p role="status" className="text-xs text-slate-400">
+                    {status}
+                </p>
+            )}
         </div>
     );
 }

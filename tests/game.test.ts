@@ -4,6 +4,7 @@ import { keyboardInput, sendDue, stick } from '../src/lib/controls';
 import { interpolate } from '../src/lib/interpolate';
 import { isOffensive } from '../src/lib/names';
 import { encodeInput, type Frame, type Input, type Player } from '../src/lib/protocol';
+import { formatDuration } from '../src/lib/scorecard';
 import { serverFor } from '../src/lib/servers';
 import { COATS, coatOf, shiftHue } from '../src/lib/sprites';
 
@@ -174,5 +175,13 @@ describe('coats', () => {
         shiftHue(pink, 195, 40);
 
         expect([...pink]).toEqual([240, 60, 150, 255]);
+    });
+});
+
+describe('formatDuration', () => {
+    test('shows seconds under a minute and minutes with padded seconds after', () => {
+        expect(formatDuration(0.2)).toBe('1s');
+        expect(formatDuration(59.4)).toBe('59s');
+        expect(formatDuration(125)).toBe('2m 05s');
     });
 });
