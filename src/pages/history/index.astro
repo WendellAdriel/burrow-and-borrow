@@ -1,0 +1,20 @@
+---
+import History from '../../components/History';
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Battle history · Burrow & Borrow">
+    <main class="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
+        <header class="flex flex-wrap items-baseline justify-between gap-2">
+            <h1 class="text-2xl font-semibold sm:text-3xl">Battle history</h1>
+            <a href="/" class="text-sm underline underline-offset-2">
+                Back to the war
+            </a>
+        </header>
+        <p class="text-slate-300">
+            A battle runs every hour. Gopherz on Laravel Go saves each one with both sides' totals, including what
+            Crustaceanz on Laravel Rust reported over the link.
+        </p>
+        <History client:only="react" />
+    </main>
+</Layout>

@@ -1,22 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import map from '../../protocol/map.json';
 import { clampCamera, fromMinimap, pan, type Camera } from '../lib/camera';
-import { FACTIONS, type Battle, type Faction, type Totals } from '../lib/protocol';
+import { FACTIONS, type Battle, type Faction } from '../lib/protocol';
 import { addTroop, type AddedTroop, type AddResult } from '../lib/reinforce';
 import { zoom } from '../lib/render';
 import { serverFor } from '../lib/servers';
 import { watch, type Status, type WatchCamera } from '../lib/session';
+import BattleStats, { NAMES, TEXT } from './BattleStats';
 
-const NAMES: Record<Faction, { side: string; one: string; stack: string; effect: string }> = {
-    gopherz: { side: 'Gopherz', one: 'Gopher', stack: 'Go', effect: 'Burst kills' },
-    crustaceanz: {
-        side: 'Crustaceanz',
-        one: 'Crustacean',
-        stack: 'Rust',
-        effect: 'Shield blocks',
-    },
-};
-const TEXT: Record<Faction, string> = { gopherz: 'text-cyan-300', crustaceanz: 'text-orange-300' };
 const BUTTON: Record<Faction, string> = {
     gopherz: 'bg-cyan-500 hover:bg-cyan-400 text-slate-950',
     crustaceanz: 'bg-orange-500 hover:bg-orange-400 text-slate-950',
@@ -174,6 +165,12 @@ export default function War() {
                     >
                         {statsOpen ? 'Hide stats' : 'Stats'}
                     </button>
+                    <a
+                        href="/history/"
+                        className="rounded-lg bg-slate-900/85 px-2.5 py-1 text-xs font-medium text-slate-100 shadow hover:bg-slate-800"
+                    >
+                        History
+                    </a>
                 </div>
             </header>
 
@@ -340,37 +337,9 @@ function NoticeText({
 }
 
 function StatsPanel({ battle, onClose }: { battle: Battle; onClose: () => void }) {
-    const rows: [string, (t: Totals, faction: Faction) => string][] = [
-        ['Alive', (t) => `${t.alive}`],
-        ['Peak alive', (t) => `${t.peakAlive}`],
-        ['Fielded', (t) => `${t.fielded}`],
-        ['Added by viewers', (t) => `${t.reinforcements}`],
-        ['Kills', (t) => `${t.kills}`],
-        ['Deaths', (t) => `${t.deaths}`],
-        ['K/D', (t) => (t.deaths ? (t.kills / t.deaths).toFixed(2) : `${t.kills}`)],
-        ['Accuracy', (t) => (t.shots ? `${Math.round((t.hits / t.shots) * 100)}%` : '–')],
-        ['Avg lifespan', (t) => `${Math.round(t.averageLifespanSeconds)} s`],
-        ['Specials used', (t) => `${t.specials}`],
-        // Each special does something else, so each side's effect gets its own row.
-        ...FACTIONS.map((own): [string, (t: Totals, faction: Faction) => string] => [
-            NAMES[own].effect,
-            (t, f) => (f === own ? `${t.specialEffect}` : '–'),
-        ]),
-        ['Power-ups', (t) => `${t.powerUps}`],
-    ];
-    const meterRows: [string, (faction: Faction) => string][] = [
-        ['RAM', (f) => mb(battle.meters[f]?.rssBytes)],
-        ['CPU', (f) => percent(battle.meters[f]?.cpuPercent)],
-        ['Step', (f) => micros(battle.meters[f]?.stepMicros)],
-        ['Tasks', (f) => `${battle.meters[f]?.tasks ?? '–'}`],
-        ['Out', (f) => kb(battle.meters[f]?.bytesPerSecond)],
-        ['Peak RAM', (f) => mb(battle.runtime[f]?.peakRssBytes)],
-        ['Peak step', (f) => micros(battle.runtime[f]?.peakStepMicros)],
-    ];
-
     return (
         <aside
-            className="absolute inset-x-2 top-28 bottom-36 overflow-y-auto rounded-xl bg-slate-900/90 p-3 text-xs shadow-xl sm:inset-x-auto sm:top-24 sm:right-3 sm:bottom-auto sm:max-h-[calc(100%-15rem)] lg:top-3 lg:max-h-[calc(100%-9.5rem)] sm:w-80 sm:text-sm"
+            className="absolute inset-x-2 top-28 bottom-36 overflow-y-auto rounded-xl bg-slate-900/90 p-3 text-xs shadow-xl sm:inset-x-auto sm:top-24 sm:right-3 sm:bottom-auto sm:max-h-[calc(100%-15rem)] sm:w-80 sm:text-sm lg:top-3 lg:max-h-[calc(100%-9.5rem)]"
             aria-label="Battle statistics"
         >
             <div className="mb-2 flex items-center justify-between">
@@ -379,81 +348,7 @@ function StatsPanel({ battle, onClose }: { battle: Battle; onClose: () => void }
                     Close
                 </button>
             </div>
-            <Table
-                head={['', ...FACTIONS.map((f) => NAMES[f].side)]}
-                rows={rows.map(([label, value]) => [label, ...FACTIONS.map((f) => value(battle.factions[f], f))])}
-            />
-
-            <h3 className="mt-3 mb-1 font-semibold">Heroes</h3>
-            <p>
-                <span className="text-amber-300">★ Ace</span>{' '}
-                {battle.ace ? (
-                    <>
-                        <span className={TEXT[battle.ace.faction]}>{battle.ace.tag}</span>, {battle.ace.kills} kills
-                    </>
-                ) : (
-                    'none yet'
-                )}
-            </p>
-            <p>
-                <span className="text-slate-300">🎖 Veteran</span>{' '}
-                {battle.veteran ? (
-                    <>
-                        <span className={TEXT[battle.veteran.faction]}>{battle.veteran.tag}</span>,{' '}
-                        {Math.round(battle.veteran.seconds)} s alive
-                    </>
-                ) : (
-                    'none yet'
-                )}
-            </p>
-            <p className="mt-1 text-slate-400">
-                {battle.leadChanges} lead changes
-                {battle.biggestLead &&
-                    `, biggest lead ${battle.biggestLead.kills} by ${NAMES[battle.biggestLead.faction].side}`}
-            </p>
-
-            <h3 className="mt-3 mb-1 font-semibold">Go vs Rust</h3>
-            <Table
-                head={['', ...FACTIONS.map((f) => NAMES[f].stack)]}
-                rows={meterRows.map(([label, value]) => [label, ...FACTIONS.map(value)])}
-            />
-            <p className="mt-1 text-slate-400">
-                {battle.viewers} watching · link{' '}
-                {battle.linkRttMillis !== undefined ? `${battle.linkRttMillis.toFixed(1)} ms` : 'down'}
-            </p>
+            <BattleStats battle={battle} live />
         </aside>
     );
 }
-
-function Table({ head, rows }: { head: string[]; rows: string[][] }) {
-    return (
-        <table className="w-full tabular-nums">
-            <thead>
-                <tr className="text-slate-400">
-                    {head.map((cell, i) => (
-                        <th key={i} className={`font-normal ${i ? 'text-right' : 'text-left'}`}>
-                            {cell}
-                        </th>
-                    ))}
-                </tr>
-            </thead>
-            <tbody>
-                {rows.map(([label, ...cells]) => (
-                    <tr key={label} className="border-t border-slate-800">
-                        <td className="py-0.5 text-slate-300">{label}</td>
-                        {cells.map((cell, i) => (
-                            <td key={i} className="py-0.5 text-right">
-                                {cell}
-                            </td>
-                        ))}
-                    </tr>
-                ))}
-            </tbody>
-        </table>
-    );
-}
-
-const mb = (bytes?: number) => (bytes === undefined ? '–' : `${(bytes / 1048576).toFixed(1)} MB`);
-const kb = (bytes?: number) => (bytes === undefined ? '–' : `${Math.round(bytes / 1024)} KB/s`);
-const percent = (value?: number) => (value === undefined ? '–' : `${value.toFixed(1)}%`);
-const micros = (value?: number) => (value === undefined ? '–' : `${Math.round(value)} µs`);

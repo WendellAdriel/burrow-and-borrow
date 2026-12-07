@@ -1,0 +1,18 @@
+---
+import { BattleView } from '../../../components/History';
+import Layout from '../../../layouts/Layout.astro';
+---
+
+<Layout title="Battle · Burrow & Borrow">
+    <main class="mx-auto flex min-h-screen max-w-5xl flex-col gap-4 px-4 py-8 sm:px-6">
+        <nav class="flex gap-4 text-sm">
+            <a href="/history/" class="underline underline-offset-2">
+                All battles
+            </a>
+            <a href="/" class="underline underline-offset-2">
+                Back to the war
+            </a>
+        </nav>
+        <BattleView client:only="react" />
+    </main>
+</Layout>
