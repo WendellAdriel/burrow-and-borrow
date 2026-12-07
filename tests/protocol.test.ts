@@ -1,15 +1,18 @@
 import { describe, expect, test } from 'vitest';
 import frameVectors from '../protocol/vectors/frame.json';
-import inputVectors from '../protocol/vectors/input.json';
+import minimapVectors from '../protocol/vectors/minimap.json';
 import textVectors from '../protocol/vectors/text.json';
-import { decodeFrame, encodeInput, encodeJoin, factionOf, parseServerMessage, type Input } from '../src/lib/protocol';
+import {
+    decodeBinary,
+    decodeFrame,
+    decodeMinimap,
+    encodeView,
+    factionOf,
+    parseServerMessage,
+} from '../src/lib/protocol';
 
 function bytes(hex: string): ArrayBuffer {
     return Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16)).buffer;
-}
-
-function hex(data: Uint8Array): string {
-    return Array.from(data, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 describe('frames', () => {
@@ -27,17 +30,24 @@ describe('frames', () => {
     });
 });
 
-describe('input', () => {
-    const encodable = inputVectors.cases.filter((vector) => 'value' in vector);
+describe('minimap', () => {
+    test.each(minimapVectors.cases)('decodes $name', ({ decoded, hex }) => {
+        expect(decodeMinimap(bytes(hex))).toEqual(decoded);
+    });
 
-    test.each(encodable)('encodes $name', ({ value, hex: expected }) => {
-        expect(hex(encodeInput(value as Input))).toBe(expected);
+    test.each(minimapVectors.invalid)('rejects $name', ({ hex }) => {
+        expect(() => decodeMinimap(bytes(hex))).toThrow();
+    });
+
+    test('binary messages are told apart by their kind', () => {
+        expect(decodeBinary(bytes(minimapVectors.cases[0].hex))).toHaveProperty('minimap');
+        expect(decodeBinary(bytes(frameVectors.cases[0].hex))).toHaveProperty('frame');
     });
 });
 
 describe('text messages', () => {
-    test('join carries the name', () => {
-        expect(JSON.parse(encodeJoin('Ada'))).toEqual(textVectors.client[0]);
+    test('view carries the visible part of the map', () => {
+        expect(JSON.parse(encodeView({ x: 3200.4, y: 1799.6, w: 1600, h: 900 }))).toEqual(textVectors.viewer[0]);
     });
 
     test.each(textVectors.server)('parses $type', (message) => {

@@ -1,5 +1,5 @@
 import map from '../../protocol/map.json';
-import { FLAG, MAX_HP, factionOf, type Bullet, type Faction, type Player, type PowerUp } from './protocol';
+import { FLAG, MAX_HP, factionOf, tagOf, type Bullet, type Faction, type PowerUp, type Troop } from './protocol';
 import { coatOf, sprites, type Sprites } from './sprites';
 
 export const COLORS = {
@@ -13,7 +13,7 @@ export const COLORS = {
     rapid: '#f472b6',
 };
 
-const PLAYER_RADIUS = 20;
+const TROOP_RADIUS = 20;
 const BULLET_RADIUS = 4;
 const POWER_UP_RADIUS = 15;
 /** World units one grass tile covers. */
@@ -26,11 +26,11 @@ const BODY_SIZE: Record<Faction, number> = { gopherz: 54, crustaceanz: 68 };
 const BLASTER_WIDTH = 36;
 
 export interface Scene {
-    players: Player[];
+    troops: Troop[];
     bullets: Bullet[];
     powerUps: PowerUp[];
-    /** The receiving player's ID; the camera follows them. */
-    me: number;
+    /** The world point at the center of the screen. */
+    camera: { x: number; y: number };
     /** Milliseconds, for blinking and pulsing. */
     now: number;
 }
@@ -60,7 +60,7 @@ export function fit(canvas: HTMLCanvasElement): { width: number; height: number;
     return { width, height, dpr };
 }
 
-/** Trees around the edge of the field, so the arena sits in a forest clearing. Fixed, so every player sees the same forest. */
+/** Trees around the edge of the field, so the arena sits in a forest clearing. Fixed, so every viewer sees the same forest. */
 const BORDER_TREES = (() => {
     const trees: { x: number; y: number; r: number }[] = [];
     const step = 170;
@@ -109,10 +109,8 @@ let chunkPixels = 0;
 
 export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, scene: Scene): void {
     const { width, height, dpr } = fit(canvas);
-    const me = scene.players.find((player) => player.id === scene.me);
     const scale = zoom(width, height);
-    const cameraX = me?.x ?? map.width / 2;
-    const cameraY = me?.y ?? map.height / 2;
+    const { x: cameraX, y: cameraY } = scene.camera;
     const art = sprites();
     const pixels = dpr * scale;
     const camera = { x: dpr * (width / 2) - cameraX * pixels, y: dpr * (height / 2) - cameraY * pixels };
@@ -131,7 +129,7 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
     }
 
     ctx.setTransform(pixels, 0, 0, pixels, camera.x, camera.y);
-    // The margin covers a player's name label, which keeps its screen size at any zoom.
+    // The margin covers a troop's tag label, which keeps its screen size at any zoom.
     const margin = 60 + 150 / scale;
     const visible = (x: number, y: number) =>
         x > screen.left - margin && x < screen.right + margin && y > screen.top - margin && y < screen.bottom + margin;
@@ -144,9 +142,9 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
             drawPowerUp(ctx, powerUp, scene.now);
         }
     }
-    for (const player of scene.players) {
-        if (player !== me && player.hp > 0 && visible(player.x, player.y)) {
-            drawPlayer(ctx, art, player, false, scale, scene.now);
+    for (const troop of scene.troops) {
+        if (troop.hp > 0 && visible(troop.x, troop.y)) {
+            drawTroop(ctx, art, troop, scale, scene.now);
         }
     }
     for (const bullet of scene.bullets) {
@@ -154,14 +152,10 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
             drawBullet(ctx, bullet);
         }
     }
-    // Canopies go over others and bullets, so trees hide what walks under their edge. The
-    // receiving player is drawn last, so they never lose sight of themselves.
+    // Canopies go over troops and bullets, so trees hide what walks under their edge.
     if (art) {
         drawScenery(ctx, art, 'canopy', screen, pixels, camera);
         ctx.setTransform(pixels, 0, 0, pixels, camera.x, camera.y);
-    }
-    if (me && me.hp > 0) {
-        drawPlayer(ctx, art, me, true, scale, scene.now);
     }
 }
 
@@ -250,7 +244,7 @@ function paintChunk(art: Sprites, layer: Layer, i: number, j: number, pixels: nu
     return chunk;
 }
 
-/** The field, its spawn zones, and the rocks and logs, which players can't walk into. */
+/** The field, its spawn zones, and the rocks and logs, which troops can't walk into. */
 function paintGround(ctx: CanvasRenderingContext2D, art: Sprites) {
     const grass = ctx.createPattern(art.grass, 'repeat');
     grass?.setTransform(new DOMMatrix().scale(GRASS_TILE / art.grass.naturalWidth));
@@ -362,34 +356,18 @@ function drawPowerUp(ctx: CanvasRenderingContext2D, powerUp: PowerUp, now: numbe
     ctx.fillText(speed ? '»' : '✦', powerUp.x, powerUp.y + 1);
 }
 
-function drawPlayer(
-    ctx: CanvasRenderingContext2D,
-    art: Sprites | null,
-    player: Player,
-    isMe: boolean,
-    scale: number,
-    now: number,
-) {
-    const faction = factionOf(player.id);
+function drawTroop(ctx: CanvasRenderingContext2D, art: Sprites | null, troop: Troop, scale: number, now: number) {
+    const faction = factionOf(troop.id);
     const color = faction === 'crustaceanz' ? COLORS.crustaceanz : COLORS.gopherz;
-    const human = (player.flags & FLAG.human) !== 0;
-    const { x, y, angle } = player;
+    const { x, y, angle } = troop;
 
-    if (isMe) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.ellipse(x, y + PLAYER_RADIUS * 0.9, PLAYER_RADIUS * 1.3, PLAYER_RADIUS * 0.55, 0, 0, Math.PI * 2);
-        ctx.stroke();
-    }
-
-    // Spawn protection blinks the player; bots are a little faded so humans stand out.
-    const blink = (player.flags & FLAG.protected) !== 0 && Math.floor(now / 150) % 2 === 0;
-    ctx.globalAlpha = (human ? 1 : 0.8) * (blink ? 0.45 : 1);
+    // Spawn protection blinks the troop.
+    const blink = (troop.flags & FLAG.protected) !== 0 && Math.floor(now / 150) % 2 === 0;
+    ctx.globalAlpha = blink ? 0.45 : 1;
 
     if (art) {
-        shadow(ctx, x, y + PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 1.05, PLAYER_RADIUS * 0.4);
-        const body = art.bodies[faction][coatOf(player.id, faction)];
+        shadow(ctx, x, y + TROOP_RADIUS * 0.95, TROOP_RADIUS * 1.05, TROOP_RADIUS * 0.4);
+        const body = art.bodies[faction][coatOf(troop.id, faction)];
         // Aiming up, the blaster is held behind the body; otherwise in front of it.
         const behind = Math.sin(angle) < -0.35;
         if (behind) {
@@ -408,46 +386,45 @@ function drawPlayer(
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(angle) * (PLAYER_RADIUS + 12), y + Math.sin(angle) * (PLAYER_RADIUS + 12));
+        ctx.lineTo(x + Math.cos(angle) * (TROOP_RADIUS + 12), y + Math.sin(angle) * (TROOP_RADIUS + 12));
         ctx.stroke();
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(x, y, PLAYER_RADIUS, 0, Math.PI * 2);
+        ctx.arc(x, y, TROOP_RADIUS, 0, Math.PI * 2);
         ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    if ((player.flags & FLAG.shield) !== 0) {
+    if ((troop.flags & FLAG.shield) !== 0) {
         ctx.strokeStyle = 'rgba(196, 181, 253, 0.95)';
         ctx.fillStyle = 'rgba(196, 181, 253, 0.15)';
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(x, y, PLAYER_RADIUS + 14 + Math.sin(now / 90) * 2, 0, Math.PI * 2);
+        ctx.arc(x, y, TROOP_RADIUS + 14 + Math.sin(now / 90) * 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
     }
 
     const top = y - BODY_SIZE[faction] / 2;
-    if (player.hp < MAX_HP) {
+    if (troop.hp < MAX_HP) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
         ctx.fillRect(x - 22, top - 12, 44, 6);
-        ctx.fillStyle = player.hp > 40 ? '#4ade80' : '#f87171';
-        ctx.fillRect(x - 22, top - 12, (44 * player.hp) / MAX_HP, 6);
+        ctx.fillStyle = troop.hp > 40 ? '#4ade80' : '#f87171';
+        ctx.fillRect(x - 22, top - 12, (44 * troop.hp) / MAX_HP, 6);
     }
 
-    if (human && player.name) {
-        // Text stays the same size on screen whatever the zoom, outlined so it reads on grass.
-        ctx.font = `600 ${Math.round(13 / scale)}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.lineWidth = 3 / scale;
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.lineJoin = 'round';
-        const labelY = top - (player.hp < MAX_HP ? 16 : 4);
-        ctx.strokeText(player.name, x, labelY);
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillText(player.name, x, labelY);
-    }
+    const tag = tagOf(troop);
+    // Text stays the same size on screen whatever the zoom, outlined so it reads on grass.
+    ctx.font = `600 ${Math.round(13 / scale)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3 / scale;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineJoin = 'round';
+    const labelY = top - (troop.hp < MAX_HP ? 16 : 4);
+    ctx.strokeText(tag, x, labelY);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(tag, x, labelY);
 }
 
 /** The blaster held at the aim angle, flipped when aiming left so its handle stays down. */
@@ -460,6 +437,6 @@ function drawBlaster(ctx: CanvasRenderingContext2D, blaster: HTMLImageElement, x
     if (Math.cos(angle) < 0) {
         ctx.scale(1, -1);
     }
-    ctx.drawImage(blaster, PLAYER_RADIUS * 0.45, -height * 0.55, width, height);
+    ctx.drawImage(blaster, TROOP_RADIUS * 0.45, -height * 0.55, width, height);
     ctx.restore();
 }

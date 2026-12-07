@@ -1,29 +1,35 @@
 // Client side of protocol/PROTOCOL.md. Keep it in step with the golden vectors in protocol/vectors.
-export const PROTOCOL_VERSION = 1;
+import tags from '../../protocol/tags.json';
+
+export const PROTOCOL_VERSION = 2;
 
 const FRAME_KIND = 1;
-const INPUT_KIND = 1;
-const MAX_PLAYERS = 96;
-const MAX_BULLETS = 256;
-const MAX_POWER_UPS = 16;
-const MAX_NAME_BYTES = 16;
+const MINIMAP_KIND = 2;
+const MAX_TROOPS = 600;
+const MAX_BULLETS = 1024;
+const MAX_POWER_UPS = 48;
+const MAX_MINIMAP_TROOPS = 2048;
+const POSITION_SCALE = 8;
 
-/** Player record flags. */
-export const FLAG = { human: 1, shield: 2, protected: 4, speed: 8, rapid: 16 } as const;
+/** Troop record flags. */
+export const FLAG = { reinforcement: 1, shield: 2, protected: 4, speed: 8, rapid: 16 } as const;
 /** Frame header flags. */
 export const FRAME_LINK_UP = 1;
 export const MAX_HP = 100;
+/** World units in one minimap cell. */
+export const MINIMAP_CELL = 32;
 
 export type Faction = 'gopherz' | 'crustaceanz';
 
-export interface Player {
+export interface Troop {
     id: number;
     x: number;
     y: number;
     angle: number;
     hp: number;
     flags: number;
-    name: string;
+    adjective: number;
+    noun: number;
 }
 
 export interface Bullet {
@@ -43,20 +49,29 @@ export interface PowerUp {
 export interface Frame {
     tick: number;
     flags: number;
-    special: number;
-    respawn: number;
-    score: number;
-    players: Player[];
+    ace: number;
+    veteran: number;
+    troops: Troop[];
     bullets: Bullet[];
     powerUps: PowerUp[];
 }
 
-export interface Input {
-    fire: boolean;
-    special: boolean;
-    moveAngle: number;
-    movePower: number;
-    aimAngle: number;
+/** One troop on the minimap, in cells of MINIMAP_CELL units. */
+export interface Dot {
+    x: number;
+    y: number;
+    faction: number;
+}
+
+export interface Minimap {
+    troops: Dot[];
+}
+
+export interface View {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
 }
 
 export interface Meter {
@@ -66,41 +81,82 @@ export interface Meter {
     stepMicros: number;
     tasks: number;
     bytesPerSecond: number;
-    players: number;
+    troops: number;
+    viewers: number;
 }
 
-export interface FactionScore {
-    score: number;
-    players: number;
-    humans: number;
+export interface Totals {
+    alive: number;
+    peakAlive: number;
+    fielded: number;
+    reinforcements: number;
+    kills: number;
+    deaths: number;
+    shots: number;
+    hits: number;
+    specials: number;
+    specialEffect: number;
+    powerUps: number;
+    averageLifespanSeconds: number;
 }
 
-export type ServerMessage =
-    | { type: 'welcome'; protocol: number; id: number; faction: Faction; name: string }
-    | { type: 'death'; killer: string; killerFaction: Faction }
-    | {
-          type: 'scores';
-          factions: Record<Faction, FactionScore>;
-          top: { name: string; faction: Faction; score: number; bot: boolean }[];
-      }
-    | { type: 'meter'; gopherz?: Meter; crustaceanz?: Meter; linkRttMillis?: number }
-    | { type: 'pong' };
+export interface Runtime {
+    runtime: string;
+    peakRssBytes: number;
+    averageCpuPercent: number;
+    peakCpuPercent: number;
+    averageStepMicros: number;
+    peakStepMicros: number;
+    peakTasks: number;
+    peakTroops: number;
+}
 
-const SERVER_MESSAGE_TYPES = new Set(['welcome', 'death', 'scores', 'meter', 'pong']);
-const utf8 = new TextDecoder('utf-8', { fatal: true });
+export interface Ace {
+    id: number;
+    tag: string;
+    faction: Faction;
+    kills: number;
+    at: number;
+}
+
+export interface Veteran {
+    id: number;
+    tag: string;
+    faction: Faction;
+    seconds: number;
+}
+
+export interface Battle {
+    id: number;
+    startedAt: string;
+    endsAt: string;
+    linkUp: boolean;
+    linkRttMillis?: number;
+    averageLinkRttMillis: number;
+    viewers: number;
+    leadChanges: number;
+    biggestLead: { faction: Faction; kills: number } | null;
+    factions: Record<Faction, Totals>;
+    ace: Ace | null;
+    veteran: Veteran | null;
+    runtime: Partial<Record<Faction, Runtime>>;
+    meters: Partial<Record<Faction, Meter>>;
+}
+
+export type ServerMessage = { type: 'welcome'; protocol: number; server: Faction } | ({ type: 'battle' } & Battle);
+
+const SERVER_MESSAGE_TYPES = new Set(['welcome', 'battle']);
+export const FACTIONS: Faction[] = ['gopherz', 'crustaceanz'];
 
 export function factionOf(id: number): Faction {
     return id >>> 31 === 1 ? 'crustaceanz' : 'gopherz';
 }
 
-function roundHalfAway(value: number): number {
-    return Math.sign(value) * Math.round(Math.abs(value));
-}
+/** The troop's tag, such as "Brave Pincer". */
+export function tagOf(troop: Pick<Troop, 'id' | 'adjective' | 'noun'>): string {
+    const noun = tags.nouns[factionOf(troop.id)][troop.noun];
 
-function angleUnits(angle: number): number {
-    const units = roundHalfAway((angle * 32768) / Math.PI);
-
-    return ((((units + 32768) % 65536) + 65536) % 65536) - 32768;
+    return `${tags.adjectives[troop.adjective] ?? '?'} ${noun ?? '?'}`;
 }
 
 class Reader {
@@ -133,7 +189,7 @@ class Reader {
     }
 
     position(): number {
-        return this.u16() / 16;
+        return this.u16() / POSITION_SCALE;
     }
 
     angle(): number {
@@ -143,18 +199,11 @@ class Reader {
         return (units * Math.PI) / 32768;
     }
 
-    name(): string {
-        const length = this.u8();
-        if (length > MAX_NAME_BYTES) {
-            throw new Error(`name of ${length} bytes is over the ${MAX_NAME_BYTES} byte limit`);
+    kind(want: number): void {
+        const kind = this.u8();
+        if (kind !== want) {
+            throw new Error(`message kind ${kind}, want ${want}`);
         }
-        if (this.offset + length > this.view.byteLength) {
-            throw new RangeError('name runs past the end of the message');
-        }
-        const bytes = new Uint8Array(this.view.buffer, this.view.byteOffset + this.offset, length);
-        this.offset += length;
-
-        return utf8.decode(bytes);
     }
 
     end(): void {
@@ -164,16 +213,17 @@ class Reader {
     }
 }
 
-function readPlayer(reader: Reader): Player {
-    const id = reader.u32();
-    const x = reader.position();
-    const y = reader.position();
-    const angle = reader.angle();
-    const hp = reader.u8();
-    const flags = reader.u8();
-    const name = flags & FLAG.human ? reader.name() : '';
-
-    return { id, x, y, angle, hp, flags, name };
+function readTroop(reader: Reader): Troop {
+    return {
+        id: reader.u32(),
+        x: reader.position(),
+        y: reader.position(),
+        angle: reader.angle(),
+        hp: reader.u8(),
+        flags: reader.u8(),
+        adjective: reader.u8(),
+        noun: reader.u8(),
+    };
 }
 
 function times<T>(count: number, read: () => T): T[] {
@@ -182,27 +232,22 @@ function times<T>(count: number, read: () => T): T[] {
 
 export function decodeFrame(buffer: ArrayBuffer): Frame {
     const reader = new Reader(buffer);
-    const kind = reader.u8();
-    if (kind !== FRAME_KIND) {
-        throw new Error(`frame kind ${kind}, want ${FRAME_KIND}`);
-    }
+    reader.kind(FRAME_KIND);
 
     const tick = reader.u32();
     const flags = reader.u8();
-    const special = reader.u8();
-    const respawn = reader.u8();
-    const score = reader.u32();
-    const playerCount = reader.u16();
+    const ace = reader.u32();
+    const veteran = reader.u32();
+    const troopCount = reader.u16();
     const bulletCount = reader.u16();
     const powerUpCount = reader.u8();
-    if (playerCount === 0 || playerCount > MAX_PLAYERS) {
-        throw new Error(`frame has ${playerCount} players, want 1 to ${MAX_PLAYERS}`);
-    }
-    if (bulletCount > MAX_BULLETS || powerUpCount > MAX_POWER_UPS) {
-        throw new Error(`frame has ${bulletCount} bullets and ${powerUpCount} power-ups, over the caps`);
+    if (troopCount > MAX_TROOPS || bulletCount > MAX_BULLETS || powerUpCount > MAX_POWER_UPS) {
+        throw new Error(
+            `frame has ${troopCount} troops, ${bulletCount} bullets and ${powerUpCount} power-ups, over the caps`,
+        );
     }
 
-    const players = times(playerCount, () => readPlayer(reader));
+    const troops = times(troopCount, () => readTroop(reader));
     const bullets = times(bulletCount, () => ({
         x: reader.position(),
         y: reader.position(),
@@ -217,28 +262,31 @@ export function decodeFrame(buffer: ArrayBuffer): Frame {
     }));
     reader.end();
 
-    return { tick, flags, special, respawn, score, players, bullets, powerUps };
+    return { tick, flags, ace, veteran, troops, bullets, powerUps };
 }
 
-export function encodeInput({ fire, special, moveAngle, movePower, aimAngle }: Input): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(7);
-    const view = new DataView(bytes.buffer);
-    view.setUint8(0, INPUT_KIND);
-    view.setUint8(1, (fire ? 1 : 0) | (special ? 2 : 0));
-    view.setInt16(2, angleUnits(moveAngle), true);
-    view.setUint8(4, Math.min(Math.max(roundHalfAway(movePower), 0), 255));
-    view.setInt16(5, angleUnits(aimAngle), true);
+export function decodeMinimap(buffer: ArrayBuffer): Minimap {
+    const reader = new Reader(buffer);
+    reader.kind(MINIMAP_KIND);
+    const count = reader.u16();
+    if (count > MAX_MINIMAP_TROOPS) {
+        throw new Error(`minimap has ${count} troops, over ${MAX_MINIMAP_TROOPS}`);
+    }
+    const troops = times(count, () => ({ x: reader.u8(), y: reader.u8(), faction: reader.u8() }));
+    reader.end();
 
-    return bytes;
+    return { troops };
 }
 
-export function encodeJoin(name: string): string {
-    return JSON.stringify({ type: 'join', name });
+/** Binary messages from a server: a frame or a minimap, told apart by their kind byte. */
+export function decodeBinary(buffer: ArrayBuffer): { frame: Frame } | { minimap: Minimap } {
+    const kind = new DataView(buffer).getUint8(0);
+
+    return kind === MINIMAP_KIND ? { minimap: decodeMinimap(buffer) } : { frame: decodeFrame(buffer) };
 }
 
-/** Asks the server for a `pong` after its next frame, to time the round trip a frame shows. */
-export function encodePing(): string {
-    return JSON.stringify({ type: 'ping' });
+export function encodeView({ x, y, w, h }: View): string {
+    return JSON.stringify({ type: 'view', x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
 }
 
 export function parseServerMessage(text: string): ServerMessage {

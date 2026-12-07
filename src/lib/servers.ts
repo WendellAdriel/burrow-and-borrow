@@ -7,18 +7,19 @@ const DEFAULTS: Record<Faction, string> = {
     crustaceanz: 'https://crustaceanz.laravel.cloud',
 };
 
-/** The faction server's game socket, stats, and hall of fame URLs, from the env baked in at build
- * time. Only the Gopherz server keeps the hall of fame, since it sees both factions' scores. */
+/** A faction server's URLs, from the env baked in at build time. Only Gopherz keeps the battle
+ * history, since it saves both factions' totals. */
 export function serverFor(
     faction: Faction,
     env: Env = import.meta.env,
-): { socket: string; stats: string; leaderboard: string } {
+): { socket: string; stats: string; troops: string; battles: string } {
     const configured = faction === 'gopherz' ? env.PUBLIC_GOPHERZ_URL : env.PUBLIC_CRUSTACEANZ_URL;
     const base = (configured || DEFAULTS[faction]).replace(/\/+$/, '');
 
     return {
         socket: `${base.replace(/^http/, 'ws')}/ws`,
         stats: `${base}/stats`,
-        leaderboard: `${base}/leaderboard`,
+        troops: `${base}/troops`,
+        battles: `${base}/battles`,
     };
 }

@@ -1,14 +1,28 @@
 // Writes protocol/vectors/*.json. This encoder is separate from src/lib/protocol.ts on purpose,
 // so the vectors check every codec, including the client's, against an independent implementation.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const vectorsDir = fileURLToPath(new URL('../protocol/vectors/', import.meta.url));
+const tags = JSON.parse(readFileSync(new URL('../protocol/tags.json', import.meta.url), 'utf8'));
+for (const [faction, nouns] of Object.entries(tags.nouns)) {
+    for (const adjective of tags.adjectives) {
+        for (const noun of nouns) {
+            if (Buffer.byteLength(`${adjective} ${noun}`) > 16) {
+                throw new Error(`the ${faction} tag "${adjective} ${noun}" is over 16 bytes`);
+            }
+        }
+    }
+}
 
-const MAX_POSITION = 4095.9375;
-const MAX_NAME_BYTES = 16;
-const FRAME_CAPS = { players: 96, bullets: 256, powerUps: 16 };
-const HUMAN = 1;
+const PROTOCOL = 2;
+const MAX_POSITION = 8191.875;
+const SCALE = 8;
+const FRAME_CAPS = { troops: 600, bullets: 1024, powerUps: 48 };
+const LINK_CAPS = { troops: 1024, events: 4096 };
+const MINIMAP_CAP = 2048;
+const MINIMAP_CELL = 32;
+const REINFORCEMENT = 1;
 const SHIELD = 2;
 const PROTECTED = 4;
 const SPEED = 8;
@@ -31,7 +45,7 @@ function fixed(value) {
         return 0;
     }
 
-    return roundHalfAway(Math.min(Math.max(value, 0), MAX_POSITION) * 16);
+    return roundHalfAway(Math.min(Math.max(value, 0), MAX_POSITION) * SCALE);
 }
 
 // Wraps with a bit mask, unlike the client's modulo, so a wrap bug cannot hide in both.
@@ -45,26 +59,12 @@ function angleUnits(angle) {
     return low16 >= 32768 ? low16 - 65536 : low16;
 }
 
-function cutName(name) {
-    const bytes = Buffer.from(name, 'utf8');
-    let end = Math.min(bytes.length, MAX_NAME_BYTES);
-    while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) {
-        end--;
-    }
+const decodedPosition = (value) => fixed(value) / SCALE;
+const decodedAngle = (angle) => (angleUnits(angle) * Math.PI) / 32768;
 
-    return bytes.subarray(0, end);
-}
-
-function clampPower(power) {
-    return Math.min(Math.max(roundHalfAway(power), 0), 255);
-}
-
-function decodedPosition(value) {
-    return fixed(value) / 16;
-}
-
-function decodedAngle(angle) {
-    return (angleUnits(angle) * Math.PI) / 32768;
+// A troop's minimap cell; NaN and negatives land in cell 0, like positions.
+function cell(value) {
+    return Number.isNaN(value) ? 0 : Math.min(Math.floor(Math.max(value, 0) / MINIMAP_CELL), 255);
 }
 
 class Writer {
@@ -92,41 +92,42 @@ class Writer {
         this.u16(angleUnits(value) & 0xffff);
     }
 
-    raw(bytes) {
-        this.bytes.push(...bytes);
-    }
-
     hex() {
         return Buffer.from(this.bytes).toString('hex');
     }
 }
 
-function writePlayer(writer, player) {
-    writer.u32(player.id);
-    writer.position(player.x);
-    writer.position(player.y);
-    writer.angle(player.angle);
-    writer.u8(player.hp);
-    writer.u8(player.flags);
-    if (player.flags & HUMAN) {
-        const name = player.nameBytes ?? cutName(player.name);
-        writer.u8(name.length);
-        writer.raw(name);
-    }
+function writeTroop(writer, troop) {
+    writer.u32(troop.id);
+    writer.position(troop.x);
+    writer.position(troop.y);
+    writer.angle(troop.angle);
+    writer.u8(troop.hp);
+    writer.u8(troop.flags);
+    writer.u8(troop.adjective);
+    writer.u8(troop.noun);
 }
 
-function decodedPlayer(player) {
-    return {
-        ...player,
-        x: decodedPosition(player.x),
-        y: decodedPosition(player.y),
-        angle: decodedAngle(player.angle),
-        name: player.flags & HUMAN ? cutName(player.name).toString('utf8') : '',
-    };
+function decodedTroop(troop) {
+    return { ...troop, x: decodedPosition(troop.x), y: decodedPosition(troop.y), angle: decodedAngle(troop.angle) };
 }
 
-function bot(id, x, y, angle = 0) {
-    return { id, x, y, angle, hp: 100, flags: 0, name: '' };
+function troop(id, x, y, extra = {}) {
+    return { id, x, y, angle: 0, hp: 100, flags: 0, adjective: id % tags.adjectives.length, noun: id % 24, ...extra };
+}
+
+function writeBullet(writer, bullet) {
+    writer.position(bullet.x);
+    writer.position(bullet.y);
+    writer.angle(bullet.angle);
+    writer.u8(bullet.faction);
+}
+
+function writePowerUp(writer, powerUp) {
+    writer.u8(powerUp.id);
+    writer.u8(powerUp.kind);
+    writer.position(powerUp.x);
+    writer.position(powerUp.y);
 }
 
 function frameWriter(frame) {
@@ -134,25 +135,14 @@ function frameWriter(frame) {
     writer.u8(1);
     writer.u32(frame.tick);
     writer.u8(frame.flags);
-    writer.u8(frame.special);
-    writer.u8(frame.respawn);
-    writer.u32(frame.score);
-    writer.u16(frame.players.length);
+    writer.u32(frame.ace);
+    writer.u32(frame.veteran);
+    writer.u16(frame.troops.length);
     writer.u16(frame.bullets.length);
     writer.u8(frame.powerUps.length);
-    frame.players.forEach((player) => writePlayer(writer, player));
-    for (const bullet of frame.bullets) {
-        writer.position(bullet.x);
-        writer.position(bullet.y);
-        writer.angle(bullet.angle);
-        writer.u8(bullet.faction);
-    }
-    for (const powerUp of frame.powerUps) {
-        writer.u8(powerUp.id);
-        writer.u8(powerUp.kind);
-        writer.position(powerUp.x);
-        writer.position(powerUp.y);
-    }
+    frame.troops.forEach((t) => writeTroop(writer, t));
+    frame.bullets.forEach((b) => writeBullet(writer, b));
+    frame.powerUps.forEach((p) => writePowerUp(writer, p));
 
     return writer;
 }
@@ -160,31 +150,27 @@ function frameWriter(frame) {
 function frameCase(name, value) {
     const capped = {
         ...value,
-        players: value.players.slice(0, FRAME_CAPS.players),
+        troops: value.troops.slice(0, FRAME_CAPS.troops),
         bullets: value.bullets.slice(0, FRAME_CAPS.bullets),
         powerUps: value.powerUps.slice(0, FRAME_CAPS.powerUps),
     };
     const decoded = {
         ...capped,
-        players: capped.players.map(decodedPlayer),
-        bullets: capped.bullets.map((bullet) => ({
-            ...bullet,
-            x: decodedPosition(bullet.x),
-            y: decodedPosition(bullet.y),
-            angle: decodedAngle(bullet.angle),
+        troops: capped.troops.map(decodedTroop),
+        bullets: capped.bullets.map((b) => ({
+            ...b,
+            x: decodedPosition(b.x),
+            y: decodedPosition(b.y),
+            angle: decodedAngle(b.angle),
         })),
-        powerUps: capped.powerUps.map((powerUp) => ({
-            ...powerUp,
-            x: decodedPosition(powerUp.x),
-            y: decodedPosition(powerUp.y),
-        })),
+        powerUps: capped.powerUps.map((p) => ({ ...p, x: decodedPosition(p.x), y: decodedPosition(p.y) })),
     };
 
     return { name, value, decoded, hex: frameWriter(capped).hex() };
 }
 
-function emptyFrame(players) {
-    return { tick: 1, flags: 0, special: 0, respawn: 0, score: 0, players, bullets: [], powerUps: [] };
+function emptyFrame(troops = []) {
+    return { tick: 1, flags: 0, ace: 0, veteran: 0, troops, bullets: [], powerUps: [] };
 }
 
 function negativeHalfUnitAngle() {
@@ -197,56 +183,58 @@ function negativeHalfUnitAngle() {
     throw new Error('no angle lands exactly on a negative half unit');
 }
 
-const ada = { id: 7, x: 1000.5, y: 1000.25, angle: 0.75, hp: 100, flags: HUMAN | SPEED, name: 'Ada' };
-const zoe = { id: CRUSTACEAN + 3, x: 1100, y: 990, angle: -1.25, hp: 40, flags: HUMAN | SHIELD | RAPID, name: 'Zoë' };
+const gopher = troop(7, 3200.5, 1800.25, { angle: 0.75, flags: SPEED, adjective: 2, noun: 0 });
+const crab = troop(CRUSTACEAN + 3, 3300, 1790.125, {
+    angle: -1.25,
+    hp: 40,
+    flags: REINFORCEMENT | SHIELD | RAPID,
+    adjective: 55,
+    noun: 23,
+});
 
 const frames = {
     cases: [
-        frameCase('alive player sees both factions', {
+        frameCase('a view with both factions, the ace and the veteran', {
             tick: 41,
             flags: 1,
-            special: 0,
-            respawn: 0,
-            score: 31,
-            players: [ada, zoe, { ...bot(12, 950, 1040, 3), flags: PROTECTED }],
+            ace: 7,
+            veteran: CRUSTACEAN + 3,
+            troops: [gopher, crab, troop(12, 3150, 1840, { angle: 3, flags: PROTECTED })],
             bullets: [
-                { x: 1020, y: 1010, angle: 0.75, faction: 0 },
-                { x: 1080, y: 995, angle: 2.5, faction: 1 },
+                { x: 3220, y: 1810, angle: 0.75, faction: 0 },
+                { x: 3280, y: 1795, angle: 2.5, faction: 1 },
             ],
             powerUps: [
-                { id: 0, kind: 1, x: 450, y: 1000 },
-                { id: 5, kind: 2, x: 1500, y: 1500 },
+                { id: 0, kind: 1, x: 3050, y: 1700 },
+                { id: 5, kind: 2, x: 3400, y: 1900 },
             ],
         }),
-        frameCase('dead player waits to respawn while the link is down', {
-            ...emptyFrame([{ ...ada, hp: 0, flags: HUMAN }]),
-            tick: 900,
-            special: 150,
-            respawn: 25,
-            score: 4294967295,
-        }),
+        frameCase('an empty view while the link is down', { ...emptyFrame(), tick: 900, ace: 31 }),
         frameCase('positions clamp and angles wrap', {
             ...emptyFrame([
-                { ...zoe, x: -3, y: MAX_POSITION, angle: Math.PI, hp: 0 },
-                { ...bot(CRUSTACEAN + 9, 5000, 10.03125, -Math.PI / 2) },
-                { ...bot(22, 3000, 2000, 7) },
-                { ...bot(23, 0.03125, 1999.96875, negativeHalfUnitAngle()) },
-                { ...bot(24, 10, 10, 1e20) },
-                { ...ada, id: 25, name: 'aaaaaaaaaaaaaaaë' },
-                { ...ada, id: 26, name: 'Zoë Zoë Zoë Zoë' },
+                { ...crab, x: -3, y: MAX_POSITION, angle: Math.PI, hp: 0 },
+                troop(CRUSTACEAN + 9, 9000, 10.0625, { angle: -Math.PI / 2 }),
+                troop(22, 8000, 5000, { angle: 7 }),
+                troop(23, 0.0625, 4999.9375, { angle: negativeHalfUnitAngle() }),
+                troop(24, 10, 10, { angle: 1e20, flags: 0xff }),
+                // Scaled past 2^62 with nonzero low bits: encoders write 0.
+                troop(25, 10, 10, { angle: ((2 ** 62 + 1024) * Math.PI) / 32768 }),
+                // Scaled near 2^40: encoders keep the low 16 bits, so wrapping through 32 bits fails.
+                troop(26, 10, 10, { angle: ((2 ** 40 + 12345) * Math.PI) / 32768 }),
             ]),
             tick: 4294967295,
+            ace: 4294967295,
         }),
         frameCase('encoders drop entities over the caps', {
-            ...emptyFrame(Array.from({ length: 100 }, (_, i) => bot(i + 1, 100 + i * 25, 500 + i * 10, i * 0.1))),
+            ...emptyFrame(Array.from({ length: 605 }, (_, i) => troop(i + 1, 100 + i * 12, 500 + i * 7))),
             flags: 1,
-            bullets: Array.from({ length: 260 }, (_, i) => ({
-                x: 200 + i * 10,
-                y: 300 + i * 5,
+            bullets: Array.from({ length: 1030 }, (_, i) => ({
+                x: 200 + i * 7,
+                y: 300 + i * 4,
                 angle: -i * 0.05,
                 faction: i % 2,
             })),
-            powerUps: Array.from({ length: 20 }, (_, i) => ({ id: i, kind: (i % 2) + 1, x: 100 + i * 140, y: 900 })),
+            powerUps: Array.from({ length: 50 }, (_, i) => ({ id: i, kind: (i % 2) + 1, x: 100 + i * 150, y: 900 })),
         }),
     ],
 };
@@ -256,106 +244,74 @@ frames.invalid = [
     { name: 'wrong kind', hex: `02${validFrameHex.slice(2)}` },
     { name: 'truncated', hex: validFrameHex.slice(0, -2) },
     { name: 'trailing bytes', hex: `${validFrameHex}00` },
-    { name: 'no players', hex: frameWriter(emptyFrame([])).hex() },
     {
-        name: 'too many players',
-        hex: frameWriter(emptyFrame(Array.from({ length: 97 }, (_, i) => bot(i + 1, 100, 100)))).hex(),
+        name: 'too many troops',
+        hex: frameWriter(emptyFrame(Array.from({ length: 601 }, (_, i) => troop(i + 1, 100, 100)))).hex(),
     },
     {
         name: 'too many bullets',
         hex: frameWriter({
-            ...emptyFrame([bot(1, 100, 100)]),
-            bullets: Array.from({ length: 257 }, () => ({ x: 10, y: 10, angle: 0, faction: 0 })),
+            ...emptyFrame(),
+            bullets: Array.from({ length: 1025 }, () => ({ x: 10, y: 10, angle: 0, faction: 0 })),
         }).hex(),
     },
     {
         name: 'too many power-ups',
         hex: frameWriter({
-            ...emptyFrame([bot(1, 100, 100)]),
-            powerUps: Array.from({ length: 17 }, (_, i) => ({ id: i, kind: 1, x: 10, y: 10 })),
+            ...emptyFrame(),
+            powerUps: Array.from({ length: 49 }, (_, i) => ({ id: i, kind: 1, x: 10, y: 10 })),
         }).hex(),
     },
-    {
-        name: 'name over 16 bytes',
-        hex: frameWriter(emptyFrame([{ ...ada, nameBytes: Buffer.from('abcdefghijklmnopq') }])).hex(),
-    },
-    { name: 'name is not UTF-8', hex: frameWriter(emptyFrame([{ ...ada, nameBytes: [0xff, 0xfe] }])).hex() },
 ];
 
-function inputWriter(input) {
+function minimapWriter(troops) {
     const writer = new Writer();
-    writer.u8(1);
-    writer.u8((input.fire ? 1 : 0) | (input.special ? 2 : 0));
-    writer.angle(input.moveAngle);
-    writer.u8(clampPower(input.movePower));
-    writer.angle(input.aimAngle);
+    writer.u8(2);
+    writer.u16(troops.length);
+    for (const t of troops) {
+        writer.u8(cell(t.x));
+        writer.u8(cell(t.y));
+        writer.u8(t.faction);
+    }
 
     return writer;
 }
 
-function inputCase(name, value) {
-    const decoded = {
-        ...value,
-        moveAngle: decodedAngle(value.moveAngle),
-        movePower: clampPower(value.movePower),
-        aimAngle: decodedAngle(value.aimAngle),
-    };
+function minimapCase(name, troops) {
+    const capped = troops.slice(0, MINIMAP_CAP);
+    const decoded = { troops: capped.map((t) => ({ x: cell(t.x), y: cell(t.y), faction: t.faction })) };
 
-    return { name, value, decoded, hex: inputWriter(value).hex() };
+    return { name, value: { troops }, decoded, hex: minimapWriter(capped).hex() };
 }
 
-const keyboardInput = { fire: true, special: false, moveAngle: Math.PI / 2, movePower: 255, aimAngle: 0.3 };
-const validInputHex = inputWriter(keyboardInput).hex();
-const inputs = {
+const minimaps = {
     cases: [
-        inputCase('keyboard walks and fires', keyboardInput),
-        inputCase('standing still uses the special', {
-            fire: false,
-            special: true,
-            moveAngle: 0,
-            movePower: 0,
-            aimAngle: -2.5,
-        }),
-        inputCase('touch joystick at half power aims at pi', {
-            fire: false,
-            special: false,
-            moveAngle: -0.75,
-            movePower: 128,
-            aimAngle: Math.PI,
-        }),
-        inputCase('aim on a negative half unit rounds away from zero', {
-            fire: true,
-            special: false,
-            moveAngle: 0,
-            movePower: 255,
-            aimAngle: negativeHalfUnitAngle(),
-        }),
-        inputCase('joystick power past the ends clamps', {
-            fire: false,
-            special: false,
-            moveAngle: 1,
-            movePower: 300.4,
-            aimAngle: 1,
-        }),
-        inputCase('joystick power rounds', {
-            fire: false,
-            special: false,
-            moveAngle: 1,
-            movePower: 127.5,
-            aimAngle: 1,
-        }),
-        {
-            name: 'decoders ignore unknown button bits',
-            decoded: { ...inputCase('', keyboardInput).decoded },
-            hex: `01fd${validInputHex.slice(4)}`,
-        },
-    ],
-    invalid: [
-        { name: 'too short', hex: validInputHex.slice(0, -2) },
-        { name: 'too long', hex: `${validInputHex}00` },
-        { name: 'wrong kind', hex: `02${validInputHex.slice(2)}` },
+        minimapCase('troops of both factions', [
+            { x: 3210, y: 1800.5, faction: 0 },
+            { x: 31.9, y: 32, faction: 1 },
+            { x: 7999, y: 4999, faction: 1 },
+        ]),
+        minimapCase('no troops', []),
+        minimapCase('cells clamp at the edges', [
+            { x: -5, y: 9000, faction: 0 },
+            { x: 8191.875, y: Number.NaN, faction: 1 },
+        ]),
+        minimapCase(
+            'encoders drop troops over the cap',
+            Array.from({ length: 2050 }, (_, i) => ({ x: (i * 37) % 8000, y: (i * 53) % 5000, faction: i % 2 })),
+        ),
     ],
 };
+const validMinimapHex = minimaps.cases[0].hex;
+minimaps.invalid = [
+    { name: 'wrong kind', hex: `01${validMinimapHex.slice(2)}` },
+    { name: 'truncated', hex: validMinimapHex.slice(0, -2) },
+    { name: 'trailing bytes', hex: `${validMinimapHex}00` },
+    {
+        name: 'too many troops',
+        hex: minimapWriter(Array.from({ length: 2049 }, () => ({ x: 0, y: 0, faction: 0 }))).hex(),
+    },
+];
 
 function writeEvent(writer, event) {
     writer.u8(EVENT_TYPES[event.type]);
@@ -368,22 +324,19 @@ function writeEvent(writer, event) {
             writer.angle(event.angle);
             break;
         case 'special':
-            writer.u32(event.playerId);
+            writer.u32(event.troopId);
             break;
         case 'claim':
         case 'pickup':
             writer.u8(event.powerUpId);
-            writer.u32(event.playerId);
+            writer.u32(event.troopId);
             break;
         case 'spawn':
             writer.u8(event.powerUpId);
             break;
         case 'hit':
-            writer.u32(event.bulletId);
-            writer.u32(event.shooterId);
-            writer.u32(event.victimId);
-            break;
         case 'kill':
+            writer.u32(event.bulletId);
             writer.u32(event.shooterId);
             writer.u32(event.victimId);
             break;
@@ -394,8 +347,8 @@ function linkWriter(tick) {
     const writer = new Writer();
     writer.u8(16);
     writer.u32(tick.tick);
-    writer.u16(tick.players.length);
-    tick.players.forEach((player) => writePlayer(writer, player));
+    writer.u16(tick.troops.length);
+    tick.troops.forEach((t) => writeTroop(writer, t));
     writer.u16(tick.events.length);
     tick.events.forEach((event) => writeEvent(writer, event));
 
@@ -405,7 +358,7 @@ function linkWriter(tick) {
 function linkCase(name, value) {
     const decoded = {
         ...value,
-        players: value.players.map(decodedPlayer),
+        troops: value.troops.map(decodedTroop),
         events: value.events.map((event) =>
             event.type === 'bullet'
                 ? {
@@ -422,28 +375,27 @@ function linkCase(name, value) {
 }
 
 const everyEvent = [
-    { type: 'bullet', bulletId: 501, shooterId: 7, x: 1020, y: 1010, angle: 0.75 },
-    { type: 'special', playerId: 7 },
-    { type: 'claim', powerUpId: 1, playerId: 7 },
-    { type: 'pickup', powerUpId: 0, playerId: 12 },
+    { type: 'bullet', bulletId: 501, shooterId: 7, x: 3220, y: 1810, angle: 0.75 },
+    { type: 'special', troopId: 7 },
+    { type: 'claim', powerUpId: 1, troopId: 7 },
+    { type: 'pickup', powerUpId: 0, troopId: 12 },
     { type: 'spawn', powerUpId: 2 },
     { type: 'hit', bulletId: CRUSTACEAN + 88, shooterId: CRUSTACEAN + 3, victimId: 12 },
-    { type: 'kill', shooterId: CRUSTACEAN + 3, victimId: 12 },
+    { type: 'kill', bulletId: CRUSTACEAN + 88, shooterId: CRUSTACEAN + 3, victimId: 12 },
 ];
-const validLinkHex = linkWriter({ tick: 41, players: [ada], events: everyEvent }).hex();
+const validLinkHex = linkWriter({ tick: 41, troops: [gopher], events: everyEvent }).hex();
 const links = {
     cases: [
-        linkCase('players and every event', { tick: 41, players: [ada, bot(12, 950, 1040, 3)], events: everyEvent }),
-        linkCase('empty tick', { tick: 0, players: [], events: [] }),
-        linkCase('crustacean players clamp and wrap', {
+        linkCase('troops and every event', { tick: 41, troops: [gopher, troop(12, 3150, 1840)], events: everyEvent }),
+        linkCase('empty tick', { tick: 0, troops: [], events: [] }),
+        linkCase('crustacean troops clamp and wrap', {
             tick: 4294967295,
-            players: [
-                { ...zoe, x: 5000, y: -1, angle: Math.PI },
-                bot(CRUSTACEAN + 9, 10.03125, 4095.9375, -7),
-                { ...zoe, id: CRUSTACEAN + 10, name: 'ééééééééé' },
+            troops: [
+                { ...crab, x: 9000, y: -1, angle: Math.PI },
+                troop(CRUSTACEAN + 9, 10.0625, MAX_POSITION, { angle: -7 }),
             ],
             events: [
-                { type: 'bullet', bulletId: CRUSTACEAN + 1, shooterId: CRUSTACEAN + 9, x: 5000, y: 0, angle: -Math.PI },
+                { type: 'bullet', bulletId: CRUSTACEAN + 1, shooterId: CRUSTACEAN + 9, x: 9000, y: 0, angle: -Math.PI },
                 { type: 'bullet', bulletId: CRUSTACEAN + 2, shooterId: CRUSTACEAN + 9, x: 10, y: 10, angle: -1e20 },
             ],
         }),
@@ -454,13 +406,13 @@ const links = {
         { name: 'trailing bytes', hex: `${validLinkHex}00` },
         {
             name: 'unknown event type',
-            hex: linkWriter({ tick: 1, players: [], events: [] }).hex().slice(0, -4) + '0100' + '09',
+            hex: linkWriter({ tick: 1, troops: [], events: [] }).hex().slice(0, -4) + '0100' + '09',
         },
         {
-            name: 'too many players',
+            name: 'too many troops',
             hex: linkWriter({
                 tick: 1,
-                players: Array.from({ length: 129 }, (_, i) => bot(i + 1, 10, 10)),
+                troops: Array.from({ length: LINK_CAPS.troops + 1 }, (_, i) => troop(i + 1, 10, 10)),
                 events: [],
             }).hex(),
         },
@@ -468,25 +420,28 @@ const links = {
             name: 'too many events',
             hex: linkWriter({
                 tick: 1,
-                players: [],
-                events: Array.from({ length: 1025 }, () => ({ type: 'spawn', powerUpId: 1 })),
+                troops: [],
+                events: Array.from({ length: LINK_CAPS.events + 1 }, () => ({ type: 'spawn', powerUpId: 1 })),
             }).hex(),
-        },
-        {
-            name: 'name over 16 bytes',
-            hex: linkWriter({
-                tick: 1,
-                players: [{ ...ada, nameBytes: Buffer.from('abcdefghijklmnopq') }],
-                events: [],
-            }).hex(),
-        },
-        {
-            name: 'name is not UTF-8',
-            hex: linkWriter({ tick: 1, players: [{ ...ada, nameBytes: [0xc3] }], events: [] }).hex(),
         },
     ],
 };
 
+const totals = (overrides) => ({
+    alive: 20,
+    peakAlive: 34,
+    fielded: 52,
+    reinforcements: 12,
+    kills: 30,
+    deaths: 32,
+    shots: 900,
+    hits: 210,
+    specials: 14,
+    specialEffect: 6,
+    powerUps: 5,
+    averageLifespanSeconds: 42.5,
+    ...overrides,
+});
 const gopherzMeter = {
     runtime: 'go1.27.4',
     rssBytes: 41943040,
@@ -494,82 +449,119 @@ const gopherzMeter = {
     stepMicros: 85.25,
     tasks: 64,
     bytesPerSecond: 180000,
-    players: 23,
+    troops: 23,
+    viewers: 3,
 };
-const crustaceanzMeter = {
-    runtime: 'rust1.100.1',
-    rssBytes: 18874368,
-    cpuPercent: 9.75,
-    stepMicros: 61.5,
-    tasks: 31,
-    bytesPerSecond: 176000,
-    players: 21,
+const crustaceanzMeter = { ...gopherzMeter, runtime: 'rust1.100.1', rssBytes: 18874368, cpuPercent: 9.75, tasks: 31 };
+const gopherzRuntime = {
+    runtime: 'go1.27.4',
+    peakRssBytes: 52428800,
+    averageCpuPercent: 14.5,
+    peakCpuPercent: 31,
+    averageStepMicros: 310.5,
+    peakStepMicros: 1280,
+    peakTroops: 180,
+    peakTasks: 260,
 };
+const crustaceanzRuntime = { ...gopherzRuntime, runtime: 'rust1.100.1', peakRssBytes: 33554432, peakTasks: 210 };
+const ace = { id: 12, tag: 'Brave Gopher', faction: 'gopherz', kills: 9, at: 1290.5 };
+const veteran = { id: CRUSTACEAN + 31, tag: 'Calm Crab', faction: 'crustaceanz', seconds: 812.25 };
+const battle = {
+    id: 1796659200,
+    startedAt: '2026-12-07T16:00:00Z',
+    endsAt: '2026-12-07T17:00:00Z',
+    linkUp: true,
+    linkRttMillis: 37.1,
+    averageLinkRttMillis: 38.4,
+    viewers: 12,
+    leadChanges: 3,
+    biggestLead: { faction: 'gopherz', kills: 9 },
+    factions: { gopherz: totals({}), crustaceanz: totals({ kills: 32, deaths: 30, specialEffect: 11 }) },
+    ace,
+    veteran,
+    runtime: { gopherz: gopherzRuntime, crustaceanz: crustaceanzRuntime },
+    meters: { gopherz: gopherzMeter, crustaceanz: crustaceanzMeter },
+};
+const quietBattle = {
+    ...battle,
+    linkUp: false,
+    linkRttMillis: undefined,
+    leadChanges: 0,
+    biggestLead: null,
+    ace: null,
+    veteran: null,
+    meters: { gopherz: gopherzMeter },
+};
+delete quietBattle.linkRttMillis;
+
 const text = {
-    client: [{ type: 'join', name: 'Ada' }],
+    viewer: [{ type: 'view', x: 3200, y: 1800, w: 1600, h: 900 }],
     server: [
-        { type: 'welcome', protocol: 1, id: 7, faction: 'gopherz', name: 'Ada' },
-        { type: 'death', killer: 'Ferris #3', killerFaction: 'crustaceanz' },
-        {
-            type: 'scores',
-            factions: {
-                gopherz: { score: 120, players: 21, humans: 1 },
-                crustaceanz: { score: 95, players: 20, humans: 0 },
-            },
-            top: [
-                { name: 'Ada', faction: 'gopherz', score: 31, bot: false },
-                { name: 'Ferris #3', faction: 'crustaceanz', score: 22, bot: true },
-            ],
-        },
-        { type: 'meter', gopherz: gopherzMeter, crustaceanz: crustaceanzMeter, linkRttMillis: 44.5 },
-        { type: 'meter', gopherz: gopherzMeter },
+        { type: 'welcome', protocol: PROTOCOL, server: 'gopherz' },
+        { type: 'battle', ...battle },
+        { type: 'battle', ...quietBattle },
     ],
     link: [
-        { type: 'hello', protocol: 1, faction: 'crustaceanz' },
-        { type: 'scores', players: [{ id: CRUSTACEAN + 3, name: 'Ferris #3', score: 22, bot: true }] },
-        { type: 'meter', meter: crustaceanzMeter },
+        { type: 'hello', protocol: PROTOCOL, faction: 'crustaceanz' },
+        {
+            type: 'stats',
+            battle: 1796659200,
+            process: '4f1c9a2e',
+            final: false,
+            totals: totals({}),
+            ace,
+            veteran: null,
+            viewers: 4,
+            meter: gopherzMeter,
+            runtime: gopherzRuntime,
+            lead: { changes: 3, biggest: { faction: 'gopherz', kills: 9 } },
+        },
+        {
+            type: 'stats',
+            battle: 1796659200,
+            process: '9b0d1e77',
+            final: true,
+            totals: totals({ kills: 32 }),
+            ace: null,
+            veteran,
+            viewers: 0,
+            meter: crustaceanzMeter,
+            runtime: crustaceanzRuntime,
+        },
     ],
-    stats: [
+    stats: [battle, quietBattle],
+    troops: [
         {
-            linkUp: true,
-            linkRttMillis: 37.1,
-            factions: {
-                gopherz: { score: 120, players: 21, humans: 1 },
-                crustaceanz: { score: 95, players: 21, humans: 0 },
-            },
-            meters: { gopherz: gopherzMeter, crustaceanz: crustaceanzMeter },
+            status: 201,
+            body: { id: CRUSTACEAN + 45, tag: 'Brave Pincer', faction: 'crustaceanz', x: 7700.5, y: 2410 },
         },
-        {
-            linkUp: false,
-            factions: {
-                gopherz: { score: 120, players: 20, humans: 0 },
-                crustaceanz: { score: 0, players: 0, humans: 0 },
-            },
-            meters: { gopherz: gopherzMeter },
-        },
+        { status: 429, body: { message: 'one troop a second, try again shortly', retryAfterMillis: 400 } },
+        { status: 409, body: { message: 'Crustaceanz is at its cap of 200 troops' } },
     ],
 };
 
-// Hand-picked, so every repo's filter is held to the same answers, including on non-ASCII digits and
-// combining marks, where language runtimes disagree.
-const names = {
+// Both ends of each list and one pair across factions, so each repo reads the same words.
+const tagVectors = {
     cases: [
-        ...['n.a.z.i', 'sh1t head', 'f u c k', 'fu2ck', 'Big Ass', 'WH0RE', 'nazis'].map((name) => ({
-            name,
-            offensive: true,
-        })),
-        { name: 'fu\uff12ck', offensive: true },
-        { name: 'fu\u0663ck', offensive: true },
-        { name: 'sh\u0130t', offensive: true },
-        { name: 'f\u0345 u c k', offensive: true },
-        ...['Push It', 'Cass', 'Peacock', 'Scunthorpe', 'Ferris', 'Ada', 'Nazir', 'Zoe\u0308'].map((name) => ({
-            name,
-            offensive: false,
-        })),
+        { faction: 'gopherz', adjective: 0, noun: 0, tag: `${tags.adjectives[0]} ${tags.nouns.gopherz[0]}` },
+        {
+            faction: 'crustaceanz',
+            adjective: tags.adjectives.length - 1,
+            noun: tags.nouns.crustaceanz.length - 1,
+            tag: `${tags.adjectives.at(-1)} ${tags.nouns.crustaceanz.at(-1)}`,
+        },
+        { faction: 'crustaceanz', adjective: 2, noun: 0, tag: `${tags.adjectives[2]} ${tags.nouns.crustaceanz[0]}` },
     ],
 };
 
+rmSync(vectorsDir, { recursive: true, force: true });
 mkdirSync(vectorsDir, { recursive: true });
-for (const [file, vectors] of Object.entries({ frame: frames, input: inputs, link: links, names, text })) {
+for (const [file, vectors] of Object.entries({
+    frame: frames,
+    minimap: minimaps,
+    link: links,
+    tags: tagVectors,
+    text,
+})) {
     writeFileSync(`${vectorsDir}${file}.json`, `${JSON.stringify(vectors, null, 4)}\n`);
 }
