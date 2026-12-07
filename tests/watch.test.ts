@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { MAP_SIZE as map } from '../src/lib/arenas';
 import { busiest, clampCamera, fromMinimap, pan, viewOf, viewDue } from '../src/lib/camera';
+import { classOf } from '../src/lib/classes';
 import { addTroop } from '../src/lib/reinforce';
 
 describe('camera', () => {
@@ -57,27 +58,37 @@ describe('adding a troop', () => {
         new Response(body === undefined ? null : JSON.stringify(body), { status });
 
     test('returns the new troop to show', async () => {
-        const troop = { id: 2147483693, tag: 'Brave Pincer', faction: 'crustaceanz', x: 7700.5, y: 2410 };
+        const troop = {
+            id: 2147483693,
+            tag: 'Brave Pincer',
+            faction: 'crustaceanz',
+            class: 'heavy',
+            x: 7700.5,
+            y: 2410,
+        };
 
-        expect(await addTroop('https://crab.test/troops', answer(201, troop))).toEqual({ kind: 'added', troop });
+        expect(await addTroop('https://crab.test/troops', 'grunt', answer(201, troop))).toEqual({
+            kind: 'added',
+            troop,
+        });
     });
 
     test('says how long to wait, and when the side is full', async () => {
-        const wait = await addTroop('/troops', answer(429, { message: 'Slow down.', retryAfterMillis: 400 }));
-        const full = await addTroop('/troops', answer(409, { message: 'The side is full.' }));
+        const wait = await addTroop('/troops', 'grunt', answer(429, { message: 'Slow down.', retryAfterMillis: 400 }));
+        const full = await addTroop('/troops', 'grunt', answer(409, { message: 'The side is full.' }));
 
         expect(wait).toEqual({ kind: 'wait', millis: 400 });
         expect(full).toEqual({ kind: 'full' });
     });
 
     test('waits a second on a 429 a proxy sent without a body', async () => {
-        expect(await addTroop('/troops', answer(429))).toEqual({ kind: 'wait', millis: 1000 });
-        expect(await addTroop('/troops', answer(201))).toMatchObject({ kind: 'error' });
+        expect(await addTroop('/troops', 'grunt', answer(429))).toEqual({ kind: 'wait', millis: 1000 });
+        expect(await addTroop('/troops', 'grunt', answer(201))).toMatchObject({ kind: 'error' });
     });
 
     test('reports a refusal or a network failure as an error', async () => {
-        const refused = await addTroop('/troops', answer(403));
-        const offline = await addTroop('/troops', async () => {
+        const refused = await addTroop('/troops', 'grunt', answer(403));
+        const offline = await addTroop('/troops', 'grunt', async () => {
             throw new TypeError('Failed to fetch');
         });
 
@@ -87,12 +98,29 @@ describe('adding a troop', () => {
 
     test('posts with no body, so the browser sends no preflight', async () => {
         let sent: RequestInit | undefined;
-        await addTroop('/troops', async (_url, init) => {
+        await addTroop('/troops', 'grunt', async (_url, init) => {
             sent = init;
 
             return new Response(null, { status: 409 });
         });
 
         expect(sent).toEqual({ method: 'POST' });
+    });
+
+    test('asks for the chosen class in the query string', async () => {
+        let url = '';
+        await addTroop('https://go.test/troops', 'sniper', async (sentTo) => {
+            url = sentTo;
+
+            return new Response(null, { status: 409 });
+        });
+
+        expect(url).toBe('https://go.test/troops?class=sniper');
+    });
+});
+
+describe('classes', () => {
+    test('read an unknown wire class as a grunt', () => {
+        expect([0, 1, 4, 9].map(classOf)).toEqual(['grunt', 'heavy', 'medic', 'grunt']);
     });
 });

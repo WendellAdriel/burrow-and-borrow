@@ -1,5 +1,6 @@
 import { MAPS } from './arenas';
-import { FLAG, MAX_HP, factionOf, tagOf, type Bullet, type Faction, type PowerUp, type Troop } from './protocol';
+import { CLASS_INFO, classOf } from './classes';
+import { FLAG, factionOf, tagOf, type Bullet, type Faction, type PowerUp, type Troop } from './protocol';
 import { coatOf, sprites, type Hero, type Sprites } from './sprites';
 
 // Phase 5 draws each battle's own arena. Until then every battle is fought in the forest.
@@ -377,25 +378,31 @@ function drawTroop(
     const faction = factionOf(troop.id);
     const color = faction === 'crustaceanz' ? COLORS.crustaceanz : COLORS.gopherz;
     const { x, y, angle } = troop;
+    const troopClass = classOf(troop.class);
+    const { radius, hp: maxHp } = CLASS_INFO[troopClass];
+    // Art is drawn to the grunt's size and scaled by the class's radius.
+    const grow = radius / TROOP_RADIUS;
+    const bodySize = BODY_SIZE[faction] * grow;
 
     // Spawn protection blinks the troop.
     const blink = (troop.flags & FLAG.protected) !== 0 && Math.floor(now / 150) % 2 === 0;
     ctx.globalAlpha = blink ? 0.45 : 1;
 
     if (art) {
-        shadow(ctx, x, y + TROOP_RADIUS * 0.95, TROOP_RADIUS * 1.05, TROOP_RADIUS * 0.4);
-        const body = hero ? art.heroes[faction][hero] : art.bodies[faction][coatOf(troop.id, faction)];
+        shadow(ctx, x, y + radius * 0.95, radius * 1.05, radius * 0.4);
+        const body = hero
+            ? art.heroes[faction][troopClass][hero]
+            : art.bodies[faction][troopClass][coatOf(troop.id, faction)];
         // Aiming up, the blaster is held behind the body; otherwise in front of it.
         const behind = Math.sin(angle) < -0.35;
         if (behind) {
-            drawBlaster(ctx, art.blaster, x, y, angle);
+            drawBlaster(ctx, art.blaster, x, y, angle, grow);
         }
-        const size = BODY_SIZE[faction];
         const { width, height } = body;
-        const fitTo = size / Math.max(width, height);
+        const fitTo = bodySize / Math.max(width, height);
         ctx.drawImage(body, x - (width * fitTo) / 2, y - (height * fitTo) / 2, width * fitTo, height * fitTo);
         if (!behind) {
-            drawBlaster(ctx, art.blaster, x, y, angle);
+            drawBlaster(ctx, art.blaster, x, y, angle, grow);
         }
     } else {
         ctx.strokeStyle = color;
@@ -403,11 +410,11 @@ function drawTroop(
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(angle) * (TROOP_RADIUS + 12), y + Math.sin(angle) * (TROOP_RADIUS + 12));
+        ctx.lineTo(x + Math.cos(angle) * (radius + 12), y + Math.sin(angle) * (radius + 12));
         ctx.stroke();
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(x, y, TROOP_RADIUS, 0, Math.PI * 2);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -417,17 +424,17 @@ function drawTroop(
         ctx.fillStyle = 'rgba(196, 181, 253, 0.15)';
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(x, y, TROOP_RADIUS + 14 + Math.sin(now / 90) * 2, 0, Math.PI * 2);
+        ctx.arc(x, y, radius + 14 + Math.sin(now / 90) * 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
     }
 
-    const top = y - BODY_SIZE[faction] / 2;
-    if (troop.hp < MAX_HP) {
+    const top = y - bodySize / 2;
+    if (troop.hp < maxHp) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
         ctx.fillRect(x - 22, top - 12, 44, 6);
-        ctx.fillStyle = troop.hp > 40 ? '#4ade80' : '#f87171';
-        ctx.fillRect(x - 22, top - 12, (44 * troop.hp) / MAX_HP, 6);
+        ctx.fillStyle = troop.hp > maxHp * 0.4 ? '#4ade80' : '#f87171';
+        ctx.fillRect(x - 22, top - 12, (44 * Math.min(troop.hp, maxHp)) / maxHp, 6);
     }
 
     // The Ace gets a star and the Veteran a medal before their tag, in the color of their coat.
@@ -439,15 +446,22 @@ function drawTroop(
     ctx.lineWidth = 3 / scale;
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.lineJoin = 'round';
-    const labelY = top - (troop.hp < MAX_HP ? 16 : 4);
+    const labelY = top - (troop.hp < maxHp ? 16 : 4);
     ctx.strokeText(tag, x, labelY);
     ctx.fillStyle = hero ? COLORS[hero] : '#f8fafc';
     ctx.fillText(tag, x, labelY);
 }
 
 /** The blaster held at the aim angle, flipped when aiming left so its handle stays down. */
-function drawBlaster(ctx: CanvasRenderingContext2D, blaster: HTMLImageElement, x: number, y: number, angle: number) {
-    const width = BLASTER_WIDTH;
+function drawBlaster(
+    ctx: CanvasRenderingContext2D,
+    blaster: HTMLImageElement,
+    x: number,
+    y: number,
+    angle: number,
+    grow: number,
+) {
+    const width = BLASTER_WIDTH * grow;
     const height = (blaster.naturalHeight / blaster.naturalWidth) * width;
     ctx.save();
     ctx.translate(x, y + 4);
@@ -455,6 +469,6 @@ function drawBlaster(ctx: CanvasRenderingContext2D, blaster: HTMLImageElement, x
     if (Math.cos(angle) < 0) {
         ctx.scale(1, -1);
     }
-    ctx.drawImage(blaster, TROOP_RADIUS * 0.45, -height * 0.55, width, height);
+    ctx.drawImage(blaster, TROOP_RADIUS * grow * 0.45, -height * 0.55, width, height);
     ctx.restore();
 }

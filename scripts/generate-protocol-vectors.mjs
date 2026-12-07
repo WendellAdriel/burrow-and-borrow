@@ -612,10 +612,18 @@ const text = {
     troops: [
         {
             status: 201,
-            body: { id: CRUSTACEAN + 45, tag: 'Brave Pincer', faction: 'crustaceanz', x: 7700.5, y: 2410 },
+            body: {
+                id: CRUSTACEAN + 45,
+                tag: 'Brave Pincer',
+                faction: 'crustaceanz',
+                class: 'heavy',
+                x: 7700.5,
+                y: 2410,
+            },
         },
-        { status: 429, body: { message: 'one troop a second, try again shortly', retryAfterMillis: 400 } },
+        { status: 429, body: { message: 'wait before adding another heavy', retryAfterMillis: 400 } },
         { status: 409, body: { message: 'Crustaceanz is at its cap of 200 troops' } },
+        { status: 422, body: { message: 'unknown class, use grunt, heavy, scout, sniper or medic' } },
     ],
 };
 

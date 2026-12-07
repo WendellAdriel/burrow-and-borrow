@@ -29,7 +29,6 @@ export const POWER_UP_KINDS = ['speed', 'rapid', 'medkit', 'damage', 'ricochet',
 export type PowerUpKind = (typeof POWER_UP_KINDS)[number];
 /** Frame header flags. */
 export const FRAME_LINK_UP = 1;
-export const MAX_HP = 100;
 /** World units in one minimap cell. */
 export const MINIMAP_CELL = 32;
 
@@ -114,7 +113,8 @@ export interface Totals {
     specialEffect: number;
     powerUps: number;
     averageLifespanSeconds: number;
-    classes: Record<TroopClass, ClassTotals>;
+    /** Missing on battles saved before classes. */
+    classes?: Record<TroopClass, ClassTotals>;
 }
 
 export interface ClassTotals {
@@ -165,7 +165,8 @@ export interface Battle {
     biggestLead: { faction: Faction; kills: number } | null;
     factions: Record<Faction, Totals>;
     ace: Ace | null;
-    classAces: Record<TroopClass, Ace | null>;
+    /** Missing on battles saved before classes. */
+    classAces?: Record<TroopClass, Ace | null>;
     veteran: Veteran | null;
     runtime: Partial<Record<Faction, Runtime>>;
     meters: Partial<Record<Faction, Meter>>;

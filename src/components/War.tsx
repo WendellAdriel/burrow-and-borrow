@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { MAP_SIZE as map } from '../lib/arenas';
 import { clampCamera, fromMinimap, pan, type Camera } from '../lib/camera';
-import { FACTIONS, type Battle, type Faction } from '../lib/protocol';
+import { CLASS_INFO, MASCOTS } from '../lib/classes';
+import { CLASSES, FACTIONS, type Battle, type Faction, type TroopClass } from '../lib/protocol';
 import { addTroop, type AddedTroop, type AddResult } from '../lib/reinforce';
 import { zoom } from '../lib/render';
 import { serverFor } from '../lib/servers';
@@ -15,7 +16,8 @@ const BUTTON: Record<Faction, string> = {
 /** How far one arrow key press pans, in world units. */
 const KEY_STEP = 200;
 
-type Notice = AddResult | { kind: 'busy' };
+/** What the latest add of a faction answered, and the class it was for. */
+type Notice = (AddResult | { kind: 'busy' }) & { troopClass: TroopClass };
 
 export default function War() {
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -26,6 +28,7 @@ export default function War() {
     const [status, setStatus] = useState<{ status: Status; notice: string }>({ status: 'connecting', notice: '' });
     const [battle, setBattle] = useState<Battle | null>(null);
     const [notices, setNotices] = useState<Partial<Record<Faction, Notice>>>({});
+    const [chosen, setChosen] = useState<Record<Faction, TroopClass>>({ gopherz: 'grunt', crustaceanz: 'grunt' });
     const [statsOpen, setStatsOpen] = useState(false);
 
     useEffect(() => {
@@ -124,8 +127,9 @@ export default function War() {
     };
 
     const add = async (faction: Faction) => {
-        setNotices((notices) => ({ ...notices, [faction]: { kind: 'busy' } }));
-        const result = await addTroop(serverFor(faction).troops);
+        const troopClass = chosen[faction];
+        setNotices((notices) => ({ ...notices, [faction]: { kind: 'busy', troopClass } }));
+        const result: Notice = { ...(await addTroop(serverFor(faction).troops, troopClass)), troopClass };
         setNotices((notices) => ({ ...notices, [faction]: result }));
         const clearIn = result.kind === 'wait' ? result.millis : result.kind === 'added' ? 8000 : 4000;
         window.setTimeout(
@@ -188,13 +192,15 @@ export default function War() {
             </div>
 
             <div
-                className="absolute right-2 flex flex-col items-end gap-2 sm:right-3"
+                className="absolute right-2 flex max-w-[calc(100vw-9rem)] flex-col items-end gap-2 sm:right-3 roomy:max-w-[calc(100vw-17rem)]"
                 style={{ bottom: 'calc(env(safe-area-inset-bottom) + 0.5rem)' }}
             >
                 {FACTIONS.map((faction) => (
                     <AddButton
                         key={faction}
                         faction={faction}
+                        chosen={chosen[faction]}
+                        onChoose={(troopClass) => setChosen((chosen) => ({ ...chosen, [faction]: troopClass }))}
                         notice={notices[faction]}
                         onAdd={() => add(faction)}
                         onShow={(troop) => follow(troop.id, troop)}
@@ -275,28 +281,63 @@ function Connection({
 
 function AddButton({
     faction,
+    chosen,
+    onChoose,
     notice,
     onAdd,
     onShow,
 }: {
     faction: Faction;
+    chosen: TroopClass;
+    onChoose: (troopClass: TroopClass) => void;
     notice: Notice | undefined;
     onAdd: () => void;
     onShow: (troop: AddedTroop) => void;
 }) {
-    const waiting = notice?.kind === 'busy' || notice?.kind === 'wait';
+    // Each class waits on its own, so a wait only holds the button for the class it was for.
+    const waiting = notice?.troopClass === chosen && (notice.kind === 'busy' || notice.kind === 'wait');
 
     return (
-        <div className="flex items-center gap-2">
-            {notice && <NoticeText faction={faction} notice={notice} onShow={onShow} />}
-            <button
-                type="button"
-                className={`rounded-xl px-4 py-2.5 text-sm font-semibold shadow-lg transition disabled:cursor-not-allowed disabled:opacity-60 sm:text-base ${BUTTON[faction]}`}
-                disabled={waiting}
-                onClick={onAdd}
-            >
-                + {NAMES[faction].one}
-            </button>
+        <div className="flex flex-col items-end gap-1">
+            <fieldset className="flex flex-wrap justify-end gap-1 rounded-lg bg-slate-900/80 p-1 shadow">
+                <legend className="sr-only">{NAMES[faction].one} class</legend>
+                {CLASSES.map((troopClass) => (
+                    <label
+                        key={troopClass}
+                        title={`${MASCOTS[faction][troopClass]}: ${CLASS_INFO[troopClass].role}.`}
+                        className={`cursor-pointer rounded-md px-1.5 py-0.5 text-center text-[11px] leading-tight font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-white sm:px-2 sm:text-xs ${
+                            troopClass === chosen ? BUTTON[faction] : 'text-slate-300 hover:bg-slate-700/80'
+                        }`}
+                    >
+                        <input
+                            type="radio"
+                            className="sr-only"
+                            name={`class-${faction}`}
+                            value={troopClass}
+                            checked={troopClass === chosen}
+                            onChange={() => onChoose(troopClass)}
+                        />
+                        <span className="capitalize">{troopClass}</span>
+                        <span className="sr-only">
+                            , {MASCOTS[faction][troopClass]}, {CLASS_INFO[troopClass].role}, one every
+                        </span>
+                        <span className="block text-[10px] opacity-70 tabular-nums">
+                            {CLASS_INFO[troopClass].waitSeconds} s
+                        </span>
+                    </label>
+                ))}
+            </fieldset>
+            <div className="flex items-center gap-2">
+                {notice && <NoticeText faction={faction} notice={notice} onShow={onShow} />}
+                <button
+                    type="button"
+                    className={`rounded-xl px-4 py-2.5 text-sm font-semibold shadow-lg transition disabled:cursor-not-allowed disabled:opacity-60 sm:text-base ${BUTTON[faction]}`}
+                    disabled={waiting}
+                    onClick={onAdd}
+                >
+                    + {MASCOTS[faction][chosen]}
+                </button>
+            </div>
         </div>
     );
 }
@@ -328,9 +369,18 @@ function NoticeText({
                 </div>
             );
         case 'wait':
-            return <div className={box}>Wait {Math.max(1, Math.ceil(notice.millis / 1000))} s</div>;
+            return (
+                <div className={box}>
+                    Next {MASCOTS[faction][notice.troopClass]} in {Math.max(1, Math.ceil(notice.millis / 1000))} s
+                </div>
+            );
         case 'full':
-            return <div className={box}>{NAMES[faction].side} are at full strength</div>;
+            return (
+                <div className={box}>
+                    {/* A 409 for a heavy means the side or its heavies are full, and the body doesn't say which. */}
+                    No room for another {MASCOTS[faction][notice.troopClass]} right now
+                </div>
+            );
         case 'error':
             return <div className={`${box} text-red-300`}>{notice.message}</div>;
     }
@@ -339,7 +389,7 @@ function NoticeText({
 function StatsPanel({ battle, onClose }: { battle: Battle; onClose: () => void }) {
     return (
         <aside
-            className="absolute inset-x-2 top-28 bottom-36 overflow-y-auto rounded-xl bg-slate-900/90 p-3 text-xs shadow-xl sm:inset-x-auto sm:top-24 sm:right-3 sm:bottom-auto sm:max-h-[calc(100%-15rem)] sm:w-80 sm:text-sm lg:top-3 lg:max-h-[calc(100%-9.5rem)]"
+            className="absolute inset-x-2 top-28 bottom-52 overflow-y-auto rounded-xl bg-slate-900/90 p-3 text-xs shadow-xl sm:inset-x-auto sm:top-24 sm:right-3 sm:bottom-auto sm:max-h-[calc(100%-19rem)] sm:w-80 sm:text-sm lg:top-3 lg:max-h-[calc(100%-13.5rem)]"
             aria-label="Battle statistics"
         >
             <div className="mb-2 flex items-center justify-between">

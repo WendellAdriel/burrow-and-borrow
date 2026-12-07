@@ -1,4 +1,4 @@
-import type { Faction } from './protocol';
+import { CLASSES, type Faction, type TroopClass } from './protocol';
 
 /** The coats each faction's players wear, picked by player ID. The first is the mascot's own color. */
 export const COATS: Record<Faction, { name: string; shift: number }[]> = {
@@ -69,10 +69,12 @@ function hsv(hue: number, saturation: number, value: number): [number, number, n
     return [channel(5), channel(3), channel(1)];
 }
 
+type Art = HTMLImageElement | HTMLCanvasElement;
+
 export interface Sprites {
-    /** Each faction's mascot in every coat, in the order of COATS. */
-    bodies: Record<Faction, (HTMLImageElement | HTMLCanvasElement)[]>;
-    heroes: Record<Faction, Record<Hero, HTMLCanvasElement>>;
+    /** Each faction's mascot of each class in every coat, in the order of COATS. */
+    bodies: Record<Faction, Record<TroopClass, Art[]>>;
+    heroes: Record<Faction, Record<TroopClass, Record<Hero, HTMLCanvasElement>>>;
     blaster: HTMLImageElement;
     tree: HTMLImageElement;
     rock: HTMLImageElement;
@@ -96,14 +98,42 @@ export function sprites(): Sprites | null {
     return loaded;
 }
 
+/** The file name of each faction's grunt. Other classes add their class, as in gopher-heavy. */
+const MASCOT_FILE: Record<Faction, string> = { gopherz: 'gopher', crustaceanz: 'crab' };
+
 async function load(): Promise<Sprites> {
     const [gopher, crab, blaster, tree, rock, log, grass] = await Promise.all(
         ['gopher', 'crab', 'blaster', 'tree', 'rock', 'log', 'grass'].map((name) => image(`/sprites/${name}.webp`)),
     );
+    const grunts: Record<Faction, HTMLImageElement> = { gopherz: gopher, crustaceanz: crab };
+    const bodies = {} as Sprites['bodies'];
+    const heroArt = {} as Sprites['heroes'];
+    // A class whose art fails to load fights in the grunt's art rather than as a plain shape.
+    const classArt = await Promise.all(
+        (['gopherz', 'crustaceanz'] as const).map((faction) =>
+            Promise.all(
+                CLASSES.map((troopClass) =>
+                    troopClass === 'grunt'
+                        ? grunts[faction]
+                        : image(`/sprites/${MASCOT_FILE[faction]}-${troopClass}.webp`).catch(() => grunts[faction]),
+                ),
+            ).then((art) => [faction, art] as const),
+        ),
+    );
+    for (const [faction, art] of classArt) {
+        bodies[faction] = Object.fromEntries(CLASSES.map((c, i) => [c, coats(art[i], faction)])) as Record<
+            TroopClass,
+            Art[]
+        >;
+        heroArt[faction] = Object.fromEntries(CLASSES.map((c, i) => [c, heroes(art[i], faction)])) as Record<
+            TroopClass,
+            Record<Hero, HTMLCanvasElement>
+        >;
+    }
 
     return {
-        bodies: { gopherz: coats(gopher, 'gopherz'), crustaceanz: coats(crab, 'crustaceanz') },
-        heroes: { gopherz: heroes(gopher, 'gopherz'), crustaceanz: heroes(crab, 'crustaceanz') },
+        bodies,
+        heroes: heroArt,
         blaster,
         tree,
         rock,
@@ -113,7 +143,7 @@ async function load(): Promise<Sprites> {
 }
 
 /** Paints the mascot once per coat up front, so drawing a troop is a plain image copy. */
-function coats(body: HTMLImageElement, faction: Faction): (HTMLImageElement | HTMLCanvasElement)[] {
+function coats(body: HTMLImageElement, faction: Faction): Art[] {
     return COATS[faction].map(({ shift }) => (shift === 0 ? body : recolor(body, faction, shift)));
 }
 

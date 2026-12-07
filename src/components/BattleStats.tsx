@@ -1,4 +1,5 @@
-import { FACTIONS, type Battle, type Faction, type Totals } from '../lib/protocol';
+import { MASCOTS } from '../lib/classes';
+import { CLASSES, FACTIONS, type Battle, type Faction, type Totals } from '../lib/protocol';
 
 export const NAMES: Record<Faction, { side: string; one: string; stack: string; effect: string }> = {
     gopherz: { side: 'Gopherz', one: 'Gopher', stack: 'Go', effect: 'Burst kills' },
@@ -52,6 +53,10 @@ const SAVED: Row<Battle>[] = [
 /** A battle's totals, heroes, and both servers' numbers, live or as saved. */
 export default function BattleStats({ battle, live = false }: { battle: Battle; live?: boolean }) {
     const none = live ? 'none yet' : 'none';
+    // Battles saved before classes have no per-class totals.
+    const gopherz = battle.factions.gopherz?.classes;
+    const crustaceanz = battle.factions.crustaceanz?.classes;
+    const byClass = gopherz && crustaceanz ? { gopherz, crustaceanz } : null;
     const link = live
         ? `${battle.viewers} watching · link ${battle.linkRttMillis !== undefined ? `${battle.linkRttMillis.toFixed(1)} ms` : 'down'}`
         : `Average link round trip ${battle.averageLinkRttMillis ? `${battle.averageLinkRttMillis.toFixed(1)} ms` : '–'}`;
@@ -85,11 +90,42 @@ export default function BattleStats({ battle, live = false }: { battle: Battle; 
                     none
                 )}
             </p>
+            {battle.classAces &&
+                CLASSES.map((troopClass) => {
+                    const ace = battle.classAces?.[troopClass];
+
+                    return (
+                        ace && (
+                            <p key={troopClass} className="text-slate-300">
+                                <span className="text-amber-300">★</span>{' '}
+                                <span className="capitalize">{troopClass}</span> Ace{' '}
+                                <span className={TEXT[ace.faction]}>{ace.tag}</span>, {ace.kills} kills
+                            </p>
+                        )
+                    );
+                })}
             <p className="mt-1 text-slate-400">
                 {battle.leadChanges} lead changes
                 {battle.biggestLead &&
                     `, biggest lead ${battle.biggestLead.kills} by ${NAMES[battle.biggestLead.faction].side}`}
             </p>
+
+            {byClass && (
+                <>
+                    <h3 className="mt-3 mb-1 font-semibold">By class</h3>
+                    <Table
+                        head={['Kills / deaths (fielded)', ...FACTIONS.map((f) => NAMES[f].side)]}
+                        rows={CLASSES.map((troopClass) => [
+                            FACTIONS.map((f) => MASCOTS[f][troopClass]).join(' · '),
+                            ...FACTIONS.map((f) => {
+                                const c = byClass[f][troopClass];
+
+                                return `${c.kills} / ${c.deaths} (${c.fielded})`;
+                            }),
+                        ])}
+                    />
+                </>
+            )}
 
             <h3 className="mt-3 mb-1 font-semibold">Go vs Rust</h3>
             <Table

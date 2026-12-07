@@ -1,9 +1,10 @@
-import type { Faction } from './protocol';
+import type { Faction, TroopClass } from './protocol';
 
 export interface AddedTroop {
     id: number;
     tag: string;
     faction: Faction;
+    class: TroopClass;
     x: number;
     y: number;
 }
@@ -16,12 +17,12 @@ export type AddResult =
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Adds one troop to a faction with `POST /troops`. The request has no body, so browsers send it
- * without a CORS preflight. */
-export async function addTroop(url: string, send: Fetch = fetch): Promise<AddResult> {
+/** Adds one troop of the class to a faction with `POST /troops?class=`. The request has no body, so
+ * browsers send it without a CORS preflight. */
+export async function addTroop(url: string, troopClass: TroopClass, send: Fetch = fetch): Promise<AddResult> {
     let response: Response;
     try {
-        response = await send(url, { method: 'POST' });
+        response = await send(`${url}?class=${troopClass}`, { method: 'POST' });
     } catch {
         return { kind: 'error', message: 'The server could not be reached.' };
     }
@@ -43,7 +44,7 @@ export async function addTroop(url: string, send: Fetch = fetch): Promise<AddRes
     }
 }
 
-/** The server allows one add a second, so a 429 without a time waits that long. */
+/** A 429 without a time waits a second, a grunt's wait. */
 const DEFAULT_WAIT_MS = 1000;
 
 function unreadable(response: Response): AddResult {
