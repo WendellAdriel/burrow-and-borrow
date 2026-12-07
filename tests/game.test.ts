@@ -4,6 +4,7 @@ import { keyboardInput, sendDue, stick } from '../src/lib/controls';
 import { interpolate } from '../src/lib/interpolate';
 import { isOffensive } from '../src/lib/names';
 import { encodeInput, type Frame, type Input, type Player } from '../src/lib/protocol';
+import { Prediction, lagFrom, push } from '../src/lib/predict';
 import { formatDuration } from '../src/lib/scorecard';
 import { serverFor } from '../src/lib/servers';
 import { COATS, coatOf, shiftHue } from '../src/lib/sprites';
@@ -183,5 +184,71 @@ describe('formatDuration', () => {
         expect(formatDuration(0.2)).toBe('1s');
         expect(formatDuration(59.4)).toBe('59s');
         expect(formatDuration(125)).toBe('2m 05s');
+    });
+});
+
+describe('prediction', () => {
+    test('pushes a player out of obstacles and the arena edge the way the servers do', () => {
+        // The big rock at (1500, 1000) has radius 120, so a player of radius 20 stays 140 from its center.
+        expect(push(1510, 1000, 20)).toEqual([1640, 1000]);
+        // Centered inside the 60-wide wall at x 600..660: equally near left and right, so it leaves by the left.
+        expect(push(630, 500, 20)).toEqual([580, 500]);
+        // Just off the wall's top left corner: out along the diagonal to 20 from the corner.
+        const [x, y] = push(590, 290, 20);
+        expect(x).toBeCloseTo(600 - 20 / Math.SQRT2, 6);
+        expect(y).toBeCloseTo(300 - 20 / Math.SQRT2, 6);
+        expect(push(5, 1999, 20)).toEqual([20, 1980]);
+    });
+
+    /** Walks east at full power for `ms`, at 60 frames a second, with the server confirming each
+     * position `lag` ms later, offset by `offset` as if the server saw something the client did not. */
+    function walk(ms: number, lag: number, offset = 0) {
+        const prediction = new Prediction();
+        prediction.reset(200, 1000, 0);
+        const local: { at: number; x: number }[] = [{ at: 0, x: 200 }];
+        let x = 200;
+        for (let now = 1000 / 60; now <= ms; now += 1000 / 60) {
+            prediction.advance(now, 0, 255, false);
+            x = Math.min(x + 260 / 60, 1000);
+            local.push({ at: now, x });
+            // A server frame every 50 ms, showing where the player was `lag` ago.
+            if (Math.round(now) % 50 < 17) {
+                const seen = local.findLast((sample) => sample.at <= now - lag) ?? local[0];
+                prediction.correct(seen.x + offset, 1000, now, lag);
+            }
+        }
+
+        return prediction;
+    }
+
+    test('moves at once and is not dragged back by frames that agree with it', () => {
+        const prediction = walk(1000, 150);
+
+        // 260 units a second for a second, with no correction pulling toward the stale frames.
+        expect(prediction.x).toBeGreaterThan(200 + 260 - 8);
+        expect(prediction.y).toBe(1000);
+    });
+
+    test('closes a gap the server reports within a second', () => {
+        const prediction = walk(1000, 150, -30);
+
+        // The server keeps seeing the player 30 units behind the prediction, so the prediction follows it.
+        expect(prediction.x).toBeLessThan(200 + 260 - 30 + 5);
+        expect(prediction.x).toBeGreaterThan(200 + 260 - 30 - 8);
+    });
+
+    test('jumps to the server after a respawn instead of gliding across the map', () => {
+        const prediction = new Prediction();
+        prediction.reset(2500, 1000, 0);
+        prediction.advance(16, 0, 0, false);
+
+        prediction.correct(150, 900, 50, 100);
+
+        expect([prediction.x, prediction.y]).toEqual([150, 900]);
+    });
+
+    test('estimates the lag as the median round trip, ignoring one slow ping', () => {
+        expect(lagFrom([])).toBeNull();
+        expect(lagFrom([120, 900, 110, 130, 125])).toBe(125);
     });
 });

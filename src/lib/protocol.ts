@@ -83,9 +83,10 @@ export type ServerMessage =
           factions: Record<Faction, FactionScore>;
           top: { name: string; faction: Faction; score: number; bot: boolean }[];
       }
-    | { type: 'meter'; gopherz?: Meter; crustaceanz?: Meter; linkRttMillis?: number };
+    | { type: 'meter'; gopherz?: Meter; crustaceanz?: Meter; linkRttMillis?: number }
+    | { type: 'pong' };
 
-const SERVER_MESSAGE_TYPES = new Set(['welcome', 'death', 'scores', 'meter']);
+const SERVER_MESSAGE_TYPES = new Set(['welcome', 'death', 'scores', 'meter', 'pong']);
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 export function factionOf(id: number): Faction {
@@ -233,6 +234,11 @@ export function encodeInput({ fire, special, moveAngle, movePower, aimAngle }: I
 
 export function encodeJoin(name: string): string {
     return JSON.stringify({ type: 'join', name });
+}
+
+/** Asks the server for a `pong` after its next frame, to time the round trip a frame shows. */
+export function encodePing(): string {
+    return JSON.stringify({ type: 'ping' });
 }
 
 export function parseServerMessage(text: string): ServerMessage {

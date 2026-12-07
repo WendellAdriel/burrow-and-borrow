@@ -1,5 +1,6 @@
 import { keyboardInput, RESEND_MS, sendDue, stick } from './controls';
 import { interpolate } from './interpolate';
+import { Prediction, lagFrom } from './predict';
 import {
     FLAG,
     FRAME_LINK_UP,
@@ -7,6 +8,7 @@ import {
     decodeFrame,
     encodeInput,
     encodeJoin,
+    encodePing,
     parseServerMessage,
     type Bullet,
     type Frame,
@@ -18,6 +20,10 @@ import { draw } from './render';
 const FRAME_MS = 50;
 const BULLET_SPEED = 900;
 const POWER_UP_SECONDS = 8;
+/** How often the round trip is timed. */
+const PING_MS = 1000;
+/** How many round trips the lag estimate keeps. */
+const PING_SAMPLES = 5;
 export const STICK_RADIUS = 56;
 
 export type Status = 'connecting' | 'playing' | 'reconnecting' | 'outdated';
@@ -95,11 +101,18 @@ export function play(
     let lastSentAt = 0;
     let aimAngle = 0;
     let effects = { speedSince: 0, rapidSince: 0 };
+    let prediction = new Prediction();
+    let pings: number[] = [];
+    let pingSentAt = 0;
+    let pongAt = 0;
 
     function connect() {
         me = 0;
         previous = latest = null;
         lastSent = null;
+        prediction = new Prediction();
+        pings = [];
+        pingSentAt = pongAt = 0;
         socket = new WebSocket(url);
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => socket?.send(encodeJoin(name));
@@ -126,9 +139,16 @@ export function play(
             previous = latest;
             latest = decodeFrame(data);
             latestAt = performance.now();
+            predict(latest);
             return;
         }
         const message = parseServerMessage(data);
+        if (message.type === 'pong' && pingSentAt) {
+            pongAt = performance.now();
+            pings = [...pings, pongAt - pingSentAt].slice(-PING_SAMPLES);
+            pingSentAt = 0;
+            return;
+        }
         if (message.type === 'welcome') {
             if (message.protocol !== PROTOCOL_VERSION) {
                 stopped = true;
@@ -141,6 +161,26 @@ export function play(
             events.status('playing', '');
         }
         events.message(message);
+    }
+
+    /** Corrects the prediction with the frame's position for this player, once the round trip is
+     * known. A dead player starts over from the server's position when they respawn. */
+    function predict(frame: Frame) {
+        const self = frame.players[0];
+        const lag = lagFrom(pings);
+        if (!self || self.hp === 0 || lag === null) {
+            prediction = new Prediction();
+            return;
+        }
+        prediction.correct(self.x, self.y, latestAt, lag);
+    }
+
+    function ping() {
+        const now = performance.now();
+        if (socket?.readyState === WebSocket.OPEN && me && !pingSentAt && now - pongAt >= PING_MS) {
+            socket.send(encodePing());
+            pingSentAt = now;
+        }
     }
 
     function input(): Input {
@@ -163,11 +203,11 @@ export function play(
         };
     }
 
-    function send(force = false) {
+    function send(current: Input, force = false) {
         if (socket?.readyState !== WebSocket.OPEN || !me) {
             return;
         }
-        const bytes = encodeInput(input());
+        const bytes = encodeInput(current);
         const now = performance.now();
         if (force || sendDue(lastSent, bytes, now - lastSentAt)) {
             socket.send(bytes);
@@ -179,20 +219,34 @@ export function play(
     let animation = 0;
     function render(now: number) {
         animation = requestAnimationFrame(render);
-        send();
+        const current = input();
+        send(current);
         if (!latest) {
             return;
+        }
+        const self = latest.players[0];
+        if (prediction.started && self) {
+            prediction.advance(now, current.moveAngle, current.movePower, (self.flags & FLAG.speed) !== 0);
         }
         const ticks = previous ? Math.max(latest.tick - previous.tick, 1) : 1;
         const t = Math.min((now - latestAt) / (FRAME_MS * ticks), 1);
         const interpolated = previous ? interpolate(previous, latest, t) : latest.players;
-        // Your own blaster follows your mouse or thumb now, not a round trip to the server later.
-        const players = interpolated.map((player) => (player.id === me ? { ...player, angle: aimAngle } : player));
+        // You walk and aim at once, as predicted here, not a round trip later when the server confirms it.
+        const players = interpolated.map((player) =>
+            player.id !== me
+                ? player
+                : prediction.started
+                  ? { ...player, x: prediction.x, y: prediction.y, angle: aimAngle }
+                  : { ...player, angle: aimAngle },
+        );
         draw(ctx, canvas, { players, bullets: trailing(latest.bullets, t), powerUps: latest.powerUps, me, now });
     }
 
     // Frames stop in hidden tabs, so input that must go out now (a release) and the keepalive use a timer too.
-    const sender = window.setInterval(() => send(), RESEND_MS);
+    const sender = window.setInterval(() => {
+        send(input());
+        ping();
+    }, RESEND_MS);
 
     // The HUD changes at most ten times a second, so React re-renders that often, not every frame.
     const hudTimer = window.setInterval(() => {
@@ -262,7 +316,7 @@ export function play(
 
     function letGo() {
         release(controls);
-        send(true);
+        send(input(), true);
     }
 
     events.status('connecting', '');
