@@ -2,47 +2,39 @@
 
 # Burrow & Borrow
 
-A Go vs Rust arena shooter. Gophers and crabs share one arena, and each faction runs on its own server: Gopherz on [Laravel for Go](https://laravel.com/go) and Crustaceanz on [Laravel for Rust](https://laravel.com/rust).
+Total War between Go and Rust. Gophers and crabs fight on one big battlefield, and each faction runs on its own server: Gopherz on [Laravel for Go](https://laravel.com/go) and Crustaceanz on [Laravel for Rust](https://laravel.com/rust). Nobody plays. Everyone watches, and anyone can send in more troops.
 
-Play it at **https://burrow-and-borrow.laravel.cloud**.
+Watch it at **https://burrow-and-borrow.laravel.cloud**.
 
-Pick a name and a side, walk the arena, and shoot the other faction. A hit is worth 1 point and a kill 10. Speed and rapid-fire power-ups spawn around the map. Each faction has a special with a 15 s cooldown:
+- **A battle every hour.** Each battle runs from one UTC hour to the next. The side with more kills wins, and equal kills are a draw.
+- **Troops are bots.** Each side always has at least 20 troops alive. A troop that dies is gone for the battle, and a side that drops under 20 gets new base troops at once.
+- **Viewers send reinforcements.** The **+ Gopher** and **+ Crustacean** buttons add one troop to that side, once a second per IP address, up to 200 alive a side. Each troop gets a tag such as "Brave Pincer", and **Show me** follows the one you added.
+- **Specials** have a 15 s cooldown. **Goroutine Burst** (Gopherz) fires 12 bullets in a 60° fan. **Borrow Checker** (Crustaceanz) shields the crab for 1 s.
+- **Heroes.** The troop with the most kills is the Ace, drawn in gold with a star. The troop alive the longest is the Veteran, drawn in silver with a medal.
 
-- **Goroutine Burst** (Gopherz) fires 12 bullets in a circle.
-- **Borrow Checker** (Crustaceanz) shields the crab for 2 s.
-
-On a desktop, WASD or the arrow keys walk, the mouse aims, the left mouse button fires, and Space uses the special. On a phone, the left stick walks, the right stick aims and fires, and a button uses the special. Bots keep each side at 20 or more. A human who joins replaces one of their side's bots, and when one side has more than 20 humans, the other side gets bots to match.
+Drag the map, or use the arrow keys, to look around. Tap the minimap to jump. The stats panel shows the battle so far and both servers' meters side by side, and **History** lists every finished battle with its charts and stats.
 
 This repo is the browser client and the shared protocol. The servers live in [burrow-and-borrow-gopherz](https://github.com/WendellAdriel/burrow-and-borrow-gopherz) and [burrow-and-borrow-crustaceanz](https://github.com/WendellAdriel/burrow-and-borrow-crustaceanz).
 
 ## How it works
 
-- **Two servers, one arena.** A player connects only to the server of the faction they picked. Each server runs the game loop 20 times a second, moves its own faction's players and bullets, and draws the other faction from what its peer sends.
-- **A link between the servers.** The Gopherz server dials the Crustaceanz server's `/link` socket with a shared bearer token (`ARENA_LINK_SECRET`). Each side sends a binary `tick` 20 times a second with every player of its faction and the events since the last tick.
-- **Split authority.** Only the victim's server decides a hit, so a server never damages players it does not own. The shooter's server then scores it. Power-ups are split by ID: Gopherz owns the even ones and Crustaceanz the odd ones, and the owner settles who picked one up first.
-- **When the link drops**, each server keeps its own faction playing against its bots, and the next connection resynchronizes both sides.
-- **One protocol, three implementations.** [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) specifies every message between the client and the servers and between the two servers. `protocol/vectors/*.json` holds golden vectors made by [an encoder](scripts/generate-protocol-vectors.mjs) that shares no code with any codec. The TypeScript, Go, and Rust codecs and name filters are all tested against them. Each server keeps a copy of `protocol/`, updated with `make protocol-sync`.
-- **A thin browser.** The React page decodes binary frames, interpolates between the last two, and draws them on a canvas. It predicts your own player, moving them at once with the servers' movement rules and correcting from each frame, timed by a ping once a second. The canvas shows a forest clearing where gophers and crabs, each in one of five coats, carry blasters. The landing page shows each faction's players, bots, score, and server RAM. In game, a panel shows both servers' meters side by side: RAM, CPU, step time, bytes sent per second, and the link's round trip.
-- **Hall of fame and score cards.** The lobby shows the 10 best session scores of named players from both factions, served by the Gopherz server. After a death, a player can share a 1200×630 score card by downloading it or copying the image.
-
-## Fair play
-
-- **Message budget.** Each player socket may send a burst of 200 messages, refilled at 60 a second, so input that queued behind a stalled connection gets through and a flood is closed.
-- **A few games per address.** Each IP address may hold 20 games on each server (`ARENA_MAX_PER_IP`). A refused browser is told why when its socket closes.
-- **No offensive names.** A name is required, and both the lobby and the servers refuse names that read as slurs or profanity. The filter sees through lookalikes and spaced-out letters, as in "sh1t" or "f u c k", and checks word by word, so "Push It" and "Scunthorpe" are fine. All three repos must agree on [`protocol/vectors/names.json`](protocol/vectors/names.json).
+- **Two servers, one battlefield.** Each server runs its own faction's troops 20 times a second and draws the other faction from what its peer sends. Either server can show the whole battle, so the watch page picks one at random and lets the viewer switch.
+- **A link between the servers.** The Gopherz server dials the Crustaceanz server's `/link` socket with a shared bearer token (`ARENA_LINK_SECRET`). Each side sends a binary `tick` 20 times a second with every troop of its faction and the events since the last tick, and a `stats` message once a second with its totals.
+- **Split authority.** Only the victim's server decides a hit, so a server never damages troops it doesn't own. The shooter's server then counts it.
+- **Only the view.** The watch page tells its server which part of the 8000 × 5000 map is on screen. The server sends 10 frames a second with the troops and bullets in that part, and a minimap with every troop once a second.
+- **History on Gopherz.** Gopherz saves the running battle every minute and the finished battle at the hour, with Crustaceanz's final totals from the link, in Postgres. The history pages read it from `GET /battles`.
+- **One protocol, three implementations.** [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) specifies every message between the client and the servers and between the two servers. `protocol/vectors/*.json` holds golden vectors made by [an encoder](scripts/generate-protocol-vectors.mjs) that shares no code with any codec. The TypeScript, Go and Rust codecs are all tested against them. Each server keeps a copy of `protocol/`, updated with `make protocol-sync`.
 
 ## Benchmarks
 
-Measured on Laravel Cloud on 2026-12-06. Each server runs as one `flex-512mb` replica, the smallest app instance size Cloud offers. Both are in `us-east-2`, and the link's round trip is about 25 ms.
+Measured on 2026-12-07 in a 2-CPU Linux sandbox, both servers on one machine as release builds, so the link's round trip is under 1 ms. Each side held 200 troops, the `WAR_MAX_TROOPS` cap, and each server had 40 viewer sockets looking at a random 1600 × 900 part of the map that moved every 2 s, for 55 s.
 
-| Load per server               | Runtime    | Tasks          | RAM (RSS)   | CPU             | Step   | Sent           |
-| ----------------------------- | ---------- | -------------- | ----------- | --------------- | ------ | -------------- |
-| 20 bots, no players           | Go 1.27    | 35 goroutines  | about 23 MB | 1% of one CPU   | 105 µs | none           |
-| 20 bots, no players           | Rust 1.100 | 24 Tokio tasks | about 29 MB | 0.5% of one CPU | 40 µs  | none           |
-| 40 players firing and turning | Go 1.27    | 94 goroutines  | about 29 MB | 13% of one CPU  | 260 µs | about 2.4 MB/s |
-| 40 players firing and turning | Rust 1.100 | 44 Tokio tasks | about 34 MB | 8% of one CPU   | 100 µs | about 2.4 MB/s |
+| Server      | Runtime    | Tasks                 | RAM (RSS)   | CPU                | Step, mean of samples | Step, worst sample | Sent            |
+| ----------- | ---------- | --------------------- | ----------- | ------------------ | --------------------- | ------------------ | --------------- |
+| Gopherz     | Go 1.27    | about 297 goroutines  | 35 to 37 MB | 6 to 9% of one CPU | about 400 µs          | 508 µs             | 290 to 460 KB/s |
+| Crustaceanz | Rust 1.100 | about 244 Tokio tasks | 40 to 42 MB | 5 to 7% of one CPU | about 290 µs          | 637 µs             | 340 to 600 KB/s |
 
-In the 40-player run, 40 load-test sockets on each server sent input 30 times a second for 65 s, from two addresses. All 80 stayed open to the end, and each got about 19.5 frames a second, averaging about 3 KB each. Step is the mean time of one 20 Hz world step, sampled every 5 s.
+All 80 viewers stayed open and each got about 9.8 frames a second at about 8 KB/s. A step must finish within 50 ms, so 200 a side leaves plenty of room. Laravel Cloud numbers on `flex-512mb` will follow the first deploy.
 
 ## Running locally
 
@@ -60,6 +52,7 @@ Then open http://localhost:4321. Without those variables, the client uses the se
 ```shell
 make check     # vitest, astro check, prettier, and the build
 make vectors   # regenerate protocol/vectors after a protocol change
+make map       # regenerate protocol/map.json from its seeded script
 ```
 
 After a protocol change, run `make protocol-sync` in both server repos.
