@@ -1,6 +1,6 @@
 import map from '../../protocol/map.json';
 import { FLAG, MAX_HP, factionOf, tagOf, type Bullet, type Faction, type PowerUp, type Troop } from './protocol';
-import { coatOf, sprites, type Sprites } from './sprites';
+import { coatOf, sprites, type Hero, type Sprites } from './sprites';
 
 export const COLORS = {
     gopherz: '#22d3ee',
@@ -11,6 +11,8 @@ export const COLORS = {
     obstacle: '#334155',
     speed: '#facc15',
     rapid: '#f472b6',
+    ace: '#fbbf24',
+    veteran: '#cbd5e1',
 };
 
 const TROOP_RADIUS = 20;
@@ -24,11 +26,15 @@ const TREE_RADIUS = 100;
 /** How big each mascot is drawn, in world units; a bit larger than its hitbox so it reads well. */
 const BODY_SIZE: Record<Faction, number> = { gopherz: 54, crustaceanz: 68 };
 const BLASTER_WIDTH = 36;
+const HERO_ICONS: Record<Hero, string> = { ace: '★', veteran: '🎖' };
 
 export interface Scene {
     troops: Troop[];
     bullets: Bullet[];
     powerUps: PowerUp[];
+    /** The IDs of the Ace and the Veteran, 0 for none. */
+    ace: number;
+    veteran: number;
     /** The world point at the center of the screen. */
     camera: { x: number; y: number };
     /** Milliseconds, for blinking and pulsing. */
@@ -144,7 +150,8 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
     }
     for (const troop of scene.troops) {
         if (troop.hp > 0 && visible(troop.x, troop.y)) {
-            drawTroop(ctx, art, troop, scale, scene.now);
+            const hero = troop.id === scene.ace ? 'ace' : troop.id === scene.veteran ? 'veteran' : null;
+            drawTroop(ctx, art, troop, hero, scale, scene.now);
         }
     }
     for (const bullet of scene.bullets) {
@@ -356,7 +363,14 @@ function drawPowerUp(ctx: CanvasRenderingContext2D, powerUp: PowerUp, now: numbe
     ctx.fillText(speed ? '»' : '✦', powerUp.x, powerUp.y + 1);
 }
 
-function drawTroop(ctx: CanvasRenderingContext2D, art: Sprites | null, troop: Troop, scale: number, now: number) {
+function drawTroop(
+    ctx: CanvasRenderingContext2D,
+    art: Sprites | null,
+    troop: Troop,
+    hero: Hero | null,
+    scale: number,
+    now: number,
+) {
     const faction = factionOf(troop.id);
     const color = faction === 'crustaceanz' ? COLORS.crustaceanz : COLORS.gopherz;
     const { x, y, angle } = troop;
@@ -367,7 +381,7 @@ function drawTroop(ctx: CanvasRenderingContext2D, art: Sprites | null, troop: Tr
 
     if (art) {
         shadow(ctx, x, y + TROOP_RADIUS * 0.95, TROOP_RADIUS * 1.05, TROOP_RADIUS * 0.4);
-        const body = art.bodies[faction][coatOf(troop.id, faction)];
+        const body = hero ? art.heroes[faction][hero] : art.bodies[faction][coatOf(troop.id, faction)];
         // Aiming up, the blaster is held behind the body; otherwise in front of it.
         const behind = Math.sin(angle) < -0.35;
         if (behind) {
@@ -413,7 +427,8 @@ function drawTroop(ctx: CanvasRenderingContext2D, art: Sprites | null, troop: Tr
         ctx.fillRect(x - 22, top - 12, (44 * troop.hp) / MAX_HP, 6);
     }
 
-    const tag = tagOf(troop);
+    // The Ace gets a star and the Veteran a medal before their tag, in the color of their coat.
+    const tag = hero ? `${HERO_ICONS[hero]} ${tagOf(troop)}` : tagOf(troop);
     // Text stays the same size on screen whatever the zoom, outlined so it reads on grass.
     ctx.font = `600 ${Math.round(13 / scale)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
@@ -423,7 +438,7 @@ function drawTroop(ctx: CanvasRenderingContext2D, art: Sprites | null, troop: Tr
     ctx.lineJoin = 'round';
     const labelY = top - (troop.hp < MAX_HP ? 16 : 4);
     ctx.strokeText(tag, x, labelY);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = hero ? COLORS[hero] : '#f8fafc';
     ctx.fillText(tag, x, labelY);
 }
 

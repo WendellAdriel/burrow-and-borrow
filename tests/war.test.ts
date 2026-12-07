@@ -101,6 +101,16 @@ describe('coats', () => {
         expect([...pixels.slice(4)]).toEqual([...white, ...black, ...belly]);
     });
 
+    test('drain the body to a silver gray when saturation drops', () => {
+        const crabOrange = new Uint8ClampedArray([240, 110, 40, 255]);
+
+        shiftHue(crabOrange, 18, 0, 0.08);
+
+        const [r, g, b] = crabOrange;
+        expect(r).toBe(240);
+        expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(25);
+    });
+
     test('leave strong colors far from the body hue alone', () => {
         const pink = new Uint8ClampedArray([240, 60, 150, 255]);
 

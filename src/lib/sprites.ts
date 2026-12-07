@@ -13,7 +13,7 @@ export const COATS: Record<Faction, { name: string; shift: number }[]> = {
         { name: 'orange', shift: 0 },
         { name: 'red', shift: -18 },
         { name: 'purple', shift: -75 },
-        { name: 'gold', shift: 32 },
+        { name: 'pink', shift: -45 },
         { name: 'green', shift: 85 },
     ],
 };
@@ -21,16 +21,25 @@ export const COATS: Record<Faction, { name: string; shift: number }[]> = {
 /** The hue of each mascot's body, the only part a coat recolors. */
 const BODY_HUE: Record<Faction, number> = { gopherz: 195, crustaceanz: 18 };
 
+/** The Ace wears gold and the Veteran silver, colors no regular coat uses. */
+const GOLD_HUE = 54;
+const HERO_COATS = {
+    ace: (faction: Faction) => ({ shift: GOLD_HUE - BODY_HUE[faction], saturation: 1 }),
+    veteran: () => ({ shift: 0, saturation: 0.08 }),
+};
+export type Hero = keyof typeof HERO_COATS;
+
 /** Every player keeps one coat for as long as they keep their ID. */
 export function coatOf(id: number, faction: Faction): number {
     return (id & 0x7fffffff) % COATS[faction].length;
 }
 
 /**
- * Turns the hue of strongly colored pixels near `base` by `shift` degrees, in place. Eyes, teeth,
- * outlines, the muzzle and the belly are white, near black or pale, so only the body changes color.
+ * Turns the hue of strongly colored pixels near `base` by `shift` degrees and scales their
+ * saturation, in place. Eyes, teeth, outlines, the muzzle and the belly are white, near black or
+ * pale, so only the body changes color.
  */
-export function shiftHue(pixels: Uint8ClampedArray, base: number, shift: number): void {
+export function shiftHue(pixels: Uint8ClampedArray, base: number, shift: number, saturation = 1): void {
     for (let i = 0; i < pixels.length; i += 4) {
         const r = pixels[i] / 255;
         const g = pixels[i + 1] / 255;
@@ -46,7 +55,7 @@ export function shiftHue(pixels: Uint8ClampedArray, base: number, shift: number)
         if (distance > 40) {
             continue;
         }
-        [pixels[i], pixels[i + 1], pixels[i + 2]] = hsv((hue + shift + 360) % 360, range / max, max);
+        [pixels[i], pixels[i + 1], pixels[i + 2]] = hsv((hue + shift + 360) % 360, (range / max) * saturation, max);
     }
 }
 
@@ -63,6 +72,7 @@ function hsv(hue: number, saturation: number, value: number): [number, number, n
 export interface Sprites {
     /** Each faction's mascot in every coat, in the order of COATS. */
     bodies: Record<Faction, (HTMLImageElement | HTMLCanvasElement)[]>;
+    heroes: Record<Faction, Record<Hero, HTMLCanvasElement>>;
     blaster: HTMLImageElement;
     tree: HTMLImageElement;
     rock: HTMLImageElement;
@@ -93,6 +103,7 @@ async function load(): Promise<Sprites> {
 
     return {
         bodies: { gopherz: coats(gopher, 'gopherz'), crustaceanz: coats(crab, 'crustaceanz') },
+        heroes: { gopherz: heroes(gopher, 'gopherz'), crustaceanz: heroes(crab, 'crustaceanz') },
         blaster,
         tree,
         rock,
@@ -101,23 +112,32 @@ async function load(): Promise<Sprites> {
     };
 }
 
-/** Paints the mascot once per coat up front, so drawing a player is a plain image copy. */
+/** Paints the mascot once per coat up front, so drawing a troop is a plain image copy. */
 function coats(body: HTMLImageElement, faction: Faction): (HTMLImageElement | HTMLCanvasElement)[] {
-    return COATS[faction].map(({ shift }) => {
-        if (shift === 0) {
-            return body;
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = body.naturalWidth;
-        canvas.height = body.naturalHeight;
-        const ctx = canvas.getContext('2d')!;
-        ctx.drawImage(body, 0, 0);
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        shiftHue(pixels.data, BODY_HUE[faction], shift);
-        ctx.putImageData(pixels, 0, 0);
+    return COATS[faction].map(({ shift }) => (shift === 0 ? body : recolor(body, faction, shift)));
+}
 
-        return canvas;
-    });
+function heroes(body: HTMLImageElement, faction: Faction): Record<Hero, HTMLCanvasElement> {
+    const ace = HERO_COATS.ace(faction);
+    const veteran = HERO_COATS.veteran();
+
+    return {
+        ace: recolor(body, faction, ace.shift, ace.saturation),
+        veteran: recolor(body, faction, veteran.shift, veteran.saturation),
+    };
+}
+
+function recolor(body: HTMLImageElement, faction: Faction, shift: number, saturation = 1): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = body.naturalWidth;
+    canvas.height = body.naturalHeight;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(body, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    shiftHue(pixels.data, BODY_HUE[faction], shift, saturation);
+    ctx.putImageData(pixels, 0, 0);
+
+    return canvas;
 }
 
 function image(src: string): Promise<HTMLImageElement> {
