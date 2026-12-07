@@ -29,7 +29,7 @@ This repo is the browser client and the shared protocol. The servers live in [bu
 
 - **Message budget.** Each player socket may send a burst of 200 messages, refilled at 60 a second, so input that queued behind a stalled connection gets through and a flood is closed.
 - **A few games per address.** Each IP address may hold 20 games on each server (`ARENA_MAX_PER_IP`). A refused browser is told why when its socket closes.
-- **No offensive names.** Names that read as slurs or profanity become "Nameless gopher" or "Nameless crab". The filter sees through lookalikes and spaced-out letters, as in "sh1t" or "f u c k", and checks word by word, so "Push It" and "Scunthorpe" are fine. All three repos must agree on [`protocol/vectors/names.json`](protocol/vectors/names.json).
+- **No offensive names.** A name is required, and both the lobby and the servers refuse names that read as slurs or profanity. The filter sees through lookalikes and spaced-out letters, as in "sh1t" or "f u c k", and checks word by word, so "Push It" and "Scunthorpe" are fine. All three repos must agree on [`protocol/vectors/names.json`](protocol/vectors/names.json).
 
 ## Benchmarks
 
