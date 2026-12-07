@@ -298,14 +298,22 @@ function ShareScore({ score, onClose }: { score: Score; onClose: () => void }) {
 
     useEffect(() => {
         let url = '';
+        let closed = false;
         drawScoreCard(score)
             .then((blob) => {
+                // Closed before the card was ready: no URL to make or revoke.
+                if (closed) {
+                    return;
+                }
                 url = URL.createObjectURL(blob);
                 setCard({ blob, url });
             })
-            .catch(() => setStatus('The score card could not be drawn.'));
+            .catch(() => !closed && setStatus('The score card could not be drawn.'));
 
-        return () => URL.revokeObjectURL(url);
+        return () => {
+            closed = true;
+            URL.revokeObjectURL(url);
+        };
     }, [score]);
 
     const copy = () => {
@@ -325,6 +333,7 @@ function ShareScore({ score, onClose }: { score: Score; onClose: () => void }) {
         <div
             role="dialog"
             aria-label="Share your score"
+            onKeyDown={(event) => event.key === 'Escape' && onClose()}
             className="absolute top-1/2 left-1/2 flex w-[min(26rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-2xl bg-slate-900/95 p-4 shadow-2xl"
         >
             <div className="aspect-[1200/630] w-full overflow-hidden rounded-lg bg-slate-800">
@@ -344,15 +353,14 @@ function ShareScore({ score, onClose }: { score: Score; onClose: () => void }) {
                         Copy image
                     </button>
                 )}
-                <button type="button" onClick={onClose} className={buttonClass}>
+                <button type="button" onClick={onClose} className={buttonClass} autoFocus>
                     Back to the fight
                 </button>
             </div>
-            {status && (
-                <p role="status" className="text-xs text-slate-400">
-                    {status}
-                </p>
-            )}
+            {/* Kept mounted, so screen readers announce the text when it changes. */}
+            <p role="status" className="text-xs text-slate-400 empty:hidden">
+                {status}
+            </p>
         </div>
     );
 }

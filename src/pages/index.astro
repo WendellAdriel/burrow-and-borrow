@@ -195,11 +195,11 @@ const factions = [
             if (!response.ok) {
                 throw new Error(`leaderboard answered ${response.status}`);
             }
-            const { top } = await response.json();
+            const { top }: { top: { name: string; faction: string; score: number }[] } = await response.json();
             if (top.length === 0) {
                 note('No scores yet. Pick a name and be the first.');
             } else {
-                fame.replaceChildren(...top.map((entry: never, index: number) => row(index + 1, entry)));
+                fame.replaceChildren(...top.map((entry, index) => row(index + 1, entry)));
             }
         } catch {
             if (!fame.querySelector('li > span')) {

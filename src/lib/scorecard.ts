@@ -32,7 +32,8 @@ export async function drawScoreCard(score: Score): Promise<Blob> {
         throw new Error('This browser cannot draw the score card.');
     }
 
-    const [icon] = await Promise.all([loadImage('/apple-touch-icon.png'), document.fonts.ready]);
+    // The card still works without the icon.
+    const [icon] = await Promise.all([loadImage('/apple-touch-icon.png').catch(() => null), document.fonts.ready]);
     const art = sprites();
     const side = FACTION[score.faction];
 
@@ -55,7 +56,7 @@ export async function drawScoreCard(score: Score): Promise<Blob> {
     ctx.fillRect(0, 0, width, height);
 
     if (art) {
-        const body = art.bodies[score.faction][coatOf(score.id, score.faction)] as HTMLImageElement | HTMLCanvasElement;
+        const body = art.bodies[score.faction][coatOf(score.id, score.faction)];
         const size = 340;
         const fitTo = size / Math.max(body.width, body.height);
         const [w, h] = [body.width * fitTo, body.height * fitTo];
@@ -75,7 +76,9 @@ export async function drawScoreCard(score: Score): Promise<Blob> {
         ctx.restore();
     }
 
-    ctx.drawImage(icon, 80, 64, 88, 88);
+    if (icon) {
+        ctx.drawImage(icon, 80, 64, 88, 88);
+    }
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#ffffff';
     ctx.font = `700 54px ${font}`;
@@ -97,9 +100,13 @@ export async function drawScoreCard(score: Score): Promise<Blob> {
     ctx.font = `600 44px ${font}`;
     ctx.fillText('pts', 74 + pointsWidth + 18, 430);
 
-    ctx.fillStyle = '#cbd5e1';
+    // The killer's name takes their faction's color.
     ctx.font = `400 30px ${font}`;
-    ctx.fillText(fit(ctx, `Played ${formatDuration(score.seconds)} · taken out by ${score.killer}`, 760), 80, 490);
+    const played = `Played ${formatDuration(score.seconds)} · taken out by `;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(played, 80, 490);
+    ctx.fillStyle = FACTION[score.killerFaction].color;
+    ctx.fillText(fit(ctx, score.killer, 760 - ctx.measureText(played).width), 80 + ctx.measureText(played).width, 490);
 
     ctx.fillStyle = '#facc15';
     ctx.font = `600 30px ${font}`;

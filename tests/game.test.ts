@@ -149,7 +149,7 @@ describe('coats', () => {
         }
     });
 
-    test('ignore the faction bit, so a crab keeps its coat on both servers', () => {
+    test('ignore the faction bit when picking a coat', () => {
         expect(coatOf(0x80000003, 'crustaceanz')).toBe(coatOf(3, 'crustaceanz'));
     });
 
