@@ -55,6 +55,7 @@ export function watch(url: string, canvases: Canvases, camera: WatchCamera, even
     let latest: Frame | null = null;
     let latestAt = 0;
     let minimap: Minimap = { troops: [] };
+    let airdrop: Battle['airdrop'] = null;
     let lastView: { view: View; at: number } | null = null;
 
     function connect() {
@@ -108,6 +109,7 @@ export function watch(url: string, canvases: Canvases, camera: WatchCamera, even
             events.status('watching', '');
             return;
         }
+        airdrop = message.airdrop;
         events.battle(message);
     }
 
@@ -144,7 +146,7 @@ export function watch(url: string, canvases: Canvases, camera: WatchCamera, even
             camera,
             now,
         });
-        drawMinimap(minimapCtx, canvases.minimap, minimap, view);
+        drawMinimap(minimapCtx, canvases.minimap, minimap, view, airdrop, now);
     }
 
     function onVisibility() {
@@ -185,8 +187,16 @@ function flying(bullets: Bullet[], alpha: number): Bullet[] {
 
 let minimapBackground: { canvas: HTMLCanvasElement; width: number } | null = null;
 
-/** The whole map: the field and its obstacles, a dot per troop, and the part on screen. */
-function drawMinimap(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, minimap: Minimap, view: View) {
+/** The whole map: the field and its obstacles, a dot per troop, the airdrop waiting, and the part
+ * on screen. */
+function drawMinimap(
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    minimap: Minimap,
+    view: View,
+    airdrop: Battle['airdrop'],
+    now: number,
+) {
     const { dpr } = fit(canvas);
     const scale = canvas.width / map.width;
     if (minimapBackground?.width !== canvas.width) {
@@ -200,6 +210,16 @@ function drawMinimap(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, m
     for (const troop of minimap.troops) {
         ctx.fillStyle = troop.faction === 1 ? COLORS.crustaceanz : COLORS.gopherz;
         ctx.fillRect((troop.x + 0.5) * cell - dot / 2, (troop.y + 0.5) * cell - dot / 2, dot, dot);
+    }
+
+    if (airdrop) {
+        // A pulsing square, so the crate stands out from the troop dots.
+        const size = (6 + Math.sin(now / 200) * 1.5) * dpr;
+        ctx.fillStyle = COLORS.airdrop;
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = dpr;
+        ctx.fillRect(airdrop.x * scale - size / 2, airdrop.y * scale - size / 2, size, size);
+        ctx.strokeRect(airdrop.x * scale - size / 2, airdrop.y * scale - size / 2, size, size);
     }
 
     ctx.strokeStyle = '#f8fafc';

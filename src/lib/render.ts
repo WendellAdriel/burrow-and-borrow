@@ -1,6 +1,16 @@
 import { MAPS } from './arenas';
 import { CLASS_INFO, classOf } from './classes';
-import { FLAG, factionOf, tagOf, type Bullet, type Faction, type PowerUp, type Troop } from './protocol';
+import {
+    FLAG,
+    POWER_UP_KINDS,
+    factionOf,
+    tagOf,
+    type Bullet,
+    type Faction,
+    type PowerUp,
+    type PowerUpKind,
+    type Troop,
+} from './protocol';
 import { coatOf, sprites, type Hero, type Sprites } from './sprites';
 
 // Phase 5 draws each battle's own arena. Until then every battle is fought in the forest.
@@ -13,8 +23,7 @@ export const COLORS = {
     forest: '#13261a',
     field: '#3f7a2c',
     obstacle: '#334155',
-    speed: '#facc15',
-    rapid: '#f472b6',
+    airdrop: '#fde047',
     ace: '#fbbf24',
     veteran: '#cbd5e1',
 };
@@ -22,6 +31,19 @@ export const COLORS = {
 const TROOP_RADIUS = 20;
 const BULLET_RADIUS = 4;
 const POWER_UP_RADIUS = 15;
+/** Power-up IDs from here up are airdrop crates. */
+const AIRDROP_ID = 254;
+
+/** Each power-up's color and the symbol drawn on it. */
+export const POWER_UPS: Record<PowerUpKind, { color: string; glyph: string }> = {
+    speed: { color: '#facc15', glyph: '»' },
+    rapid: { color: '#f472b6', glyph: '✦' },
+    medkit: { color: '#4ade80', glyph: '+' },
+    damage: { color: '#f87171', glyph: '×2' },
+    ricochet: { color: '#a78bfa', glyph: '↯' },
+    overshield: { color: '#60a5fa', glyph: '◈' },
+    rally: { color: '#fb923c', glyph: '⚑' },
+};
 /** World units one grass tile covers. */
 const GRASS_TILE = 320;
 /** Round obstacles at least this big are trees; smaller ones are rocks. */
@@ -345,26 +367,54 @@ function drawBullet(ctx: CanvasRenderingContext2D, bullet: Bullet) {
     ctx.fill();
 }
 
+/** A spot's power-up is a glowing disc; an airdrop is a wooden crate with the power-up's color. */
 function drawPowerUp(ctx: CanvasRenderingContext2D, powerUp: PowerUp, now: number) {
-    const speed = powerUp.kind === 1;
+    // An unknown kind from a newer server still shows, as a plain white disc.
+    const { color, glyph } = POWER_UPS[POWER_UP_KINDS[powerUp.kind - 1]] ?? { color: '#ffffff', glyph: '?' };
+    const crate = powerUp.id >= AIRDROP_ID;
+    const size = crate ? POWER_UP_RADIUS * 1.6 : POWER_UP_RADIUS;
     const pulse = 1 + Math.sin(now / 200 + powerUp.id) * 0.12;
-    ctx.fillStyle = speed ? COLORS.speed : COLORS.rapid;
+    const { x, y } = powerUp;
+    ctx.fillStyle = color;
     ctx.globalAlpha = 0.35;
     ctx.beginPath();
-    ctx.arc(powerUp.x, powerUp.y, POWER_UP_RADIUS * 1.8 * pulse, 0, Math.PI * 2);
+    ctx.arc(x, y, size * 1.8 * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.beginPath();
-    ctx.arc(powerUp.x, powerUp.y, POWER_UP_RADIUS, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = COLORS.background;
-    ctx.font = 'bold 18px system-ui, sans-serif';
+    if (crate) {
+        ctx.fillStyle = '#92400e';
+        ctx.rect(x - size, y - size, size * 2, size * 2);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - size, y - size);
+        ctx.lineTo(x + size, y + size);
+        ctx.moveTo(x + size, y - size);
+        ctx.lineTo(x - size, y + size);
+        ctx.strokeStyle = 'rgba(69, 26, 3, 0.7)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = color;
+    } else {
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.background;
+    }
+    ctx.font = `bold ${glyph.length > 1 ? 13 : 18}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(speed ? '»' : '✦', powerUp.x, powerUp.y + 1);
+    if (crate) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = COLORS.background;
+        ctx.strokeText(glyph, x, y + 1);
+    }
+    ctx.fillText(glyph, x, y + 1);
 }
 
 function drawTroop(
@@ -418,6 +468,23 @@ function drawTroop(
         ctx.fill();
     }
     ctx.globalAlpha = 1;
+
+    // A damage boost glows red under the troop, and an overshield rings it in blue.
+    if ((troop.flags & FLAG.damage) !== 0) {
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.3)';
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 8 + Math.sin(now / 120) * 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    if ((troop.flags & FLAG.overshield) !== 0) {
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.9)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
 
     if ((troop.flags & FLAG.shield) !== 0) {
         ctx.strokeStyle = 'rgba(196, 181, 253, 0.95)';
