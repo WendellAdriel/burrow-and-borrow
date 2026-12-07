@@ -185,7 +185,9 @@ export function play(
         }
         const ticks = previous ? Math.max(latest.tick - previous.tick, 1) : 1;
         const t = Math.min((now - latestAt) / (FRAME_MS * ticks), 1);
-        const players = previous ? interpolate(previous, latest, t) : latest.players;
+        const interpolated = previous ? interpolate(previous, latest, t) : latest.players;
+        // Your own blaster follows your mouse or thumb now, not a round trip to the server later.
+        const players = interpolated.map((player) => (player.id === me ? { ...player, angle: aimAngle } : player));
         draw(ctx, canvas, { players, bullets: trailing(latest.bullets, t), powerUps: latest.powerUps, me, now });
     }
 

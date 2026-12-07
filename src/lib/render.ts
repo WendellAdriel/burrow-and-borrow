@@ -78,7 +78,34 @@ const BORDER_TREES = (() => {
     return trees;
 })();
 
-let grassPattern: { ctx: CanvasRenderingContext2D; pattern: CanvasPattern | null } | null = null;
+/** World units one cached square of scenery covers. */
+const CHUNK = 512;
+/** The scenery reaches past the field to the outer edge of the border forest. */
+const SCENERY = {
+    left: -320,
+    top: -320,
+    columns: Math.ceil((map.width + 640) / CHUNK),
+    rows: Math.ceil((map.height + 640) / CHUNK),
+};
+
+type Layer = 'ground' | 'canopy';
+type Tree = { x: number; y: number; r: number };
+
+/** Every tree, inside the field and around it, with its drawn canopy radius. */
+const TREES: Tree[] = [
+    ...map.obstacles
+        .filter((obstacle) => obstacle.kind === 'circle' && (obstacle.r ?? 0) >= TREE_RADIUS)
+        .map((obstacle) => ({ x: obstacle.x, y: obstacle.y, r: (obstacle.r ?? 0) * 1.3 })),
+    ...BORDER_TREES,
+];
+
+/**
+ * The scenery never changes, so it is painted once into squares at the screen's resolution and
+ * each frame copies the visible ones. Repainting the grass and the trees every frame cost more
+ * than half of each frame. Squares with no trees in the canopy layer are null.
+ */
+const chunks = new Map<string, HTMLCanvasElement | null>();
+let chunkPixels = 0;
 
 export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, scene: Scene): void {
     const { width, height, dpr } = fit(canvas);
@@ -87,30 +114,31 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
     const cameraX = me?.x ?? map.width / 2;
     const cameraY = me?.y ?? map.height / 2;
     const art = sprites();
+    const pixels = dpr * scale;
+    const camera = { x: dpr * (width / 2) - cameraX * pixels, y: dpr * (height / 2) - cameraY * pixels };
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = art ? COLORS.forest : COLORS.background;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const screen = {
+        left: cameraX - width / 2 / scale,
+        right: cameraX + width / 2 / scale,
+        top: cameraY - height / 2 / scale,
+        bottom: cameraY + height / 2 / scale,
+    };
+    if (art) {
+        drawScenery(ctx, art, 'ground', screen, pixels, camera);
+    }
 
-    ctx.setTransform(
-        dpr * scale,
-        0,
-        0,
-        dpr * scale,
-        dpr * (width / 2 - cameraX * scale),
-        dpr * (height / 2 - cameraY * scale),
-    );
+    ctx.setTransform(pixels, 0, 0, pixels, camera.x, camera.y);
     // The margin covers a player's name label, which keeps its screen size at any zoom.
     const margin = 60 + 150 / scale;
-    const view = {
-        left: cameraX - width / 2 / scale - margin,
-        right: cameraX + width / 2 / scale + margin,
-        top: cameraY - height / 2 / scale - margin,
-        bottom: cameraY + height / 2 / scale + margin,
-    };
-    const visible = (x: number, y: number) => x > view.left && x < view.right && y > view.top && y < view.bottom;
+    const visible = (x: number, y: number) =>
+        x > screen.left - margin && x < screen.right + margin && y > screen.top - margin && y < screen.bottom + margin;
 
-    drawGround(ctx, art);
+    if (!art) {
+        drawPlainArena(ctx);
+    }
     for (const powerUp of scene.powerUps) {
         if (visible(powerUp.x, powerUp.y)) {
             drawPowerUp(ctx, powerUp, scene.now);
@@ -126,16 +154,107 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
             drawBullet(ctx, bullet);
         }
     }
-    // Obstacles go over others and bullets, so tree canopies hide what walks under their edge. The
+    // Canopies go over others and bullets, so trees hide what walks under their edge. The
     // receiving player is drawn last, so they never lose sight of themselves.
-    drawObstacles(ctx, art, view);
+    if (art) {
+        drawScenery(ctx, art, 'canopy', screen, pixels, camera);
+        ctx.setTransform(pixels, 0, 0, pixels, camera.x, camera.y);
+    }
     if (me && me.hp > 0) {
         drawPlayer(ctx, art, me, true, scale, scene.now);
     }
 }
 
-function drawGround(ctx: CanvasRenderingContext2D, art: Sprites | null) {
-    ctx.fillStyle = (art && grass(ctx, art)) || COLORS.field;
+/** Copies the layer's squares on screen pixel for pixel, then paints at most one missing square
+ * around the screen, so walking into a new area finds it ready. */
+function drawScenery(
+    ctx: CanvasRenderingContext2D,
+    art: Sprites,
+    layer: Layer,
+    screen: View,
+    pixels: number,
+    camera: { x: number; y: number },
+) {
+    if (pixels !== chunkPixels) {
+        chunks.clear();
+        chunkPixels = pixels;
+    }
+    const column = (x: number) => Math.floor((x - SCENERY.left) / CHUNK);
+    const row = (y: number) => Math.floor((y - SCENERY.top) / CHUNK);
+    const columns = [Math.max(column(screen.left), 0), Math.min(column(screen.right), SCENERY.columns - 1)];
+    const rows = [Math.max(row(screen.top), 0), Math.min(row(screen.bottom), SCENERY.rows - 1)];
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (let j = rows[0]; j <= rows[1]; j++) {
+        for (let i = columns[0]; i <= columns[1]; i++) {
+            const key = `${layer}:${i}:${j}`;
+            let chunk = chunks.get(key);
+            if (chunk === undefined) {
+                chunk = paintChunk(art, layer, i, j, pixels);
+                chunks.set(key, chunk);
+            }
+            if (chunk) {
+                ctx.drawImage(
+                    chunk,
+                    Math.round(camera.x + (SCENERY.left + i * CHUNK) * pixels),
+                    Math.round(camera.y + (SCENERY.top + j * CHUNK) * pixels),
+                );
+            }
+        }
+    }
+
+    // Keeps one square of room around the screen and forgets the rest, so memory stays bounded.
+    const near = (i: number, j: number) =>
+        i >= columns[0] - 1 && i <= columns[1] + 1 && j >= rows[0] - 1 && j <= rows[1] + 1;
+    for (const key of chunks.keys()) {
+        const [kind, i, j] = key.split(':');
+        if (kind === layer && !near(Number(i), Number(j))) {
+            chunks.delete(key);
+        }
+    }
+    for (let j = Math.max(rows[0] - 1, 0); j <= Math.min(rows[1] + 1, SCENERY.rows - 1); j++) {
+        for (let i = Math.max(columns[0] - 1, 0); i <= Math.min(columns[1] + 1, SCENERY.columns - 1); i++) {
+            if (!chunks.has(`${layer}:${i}:${j}`)) {
+                chunks.set(`${layer}:${i}:${j}`, paintChunk(art, layer, i, j, pixels));
+                return;
+            }
+        }
+    }
+}
+
+/** Paints one square of a scenery layer at `pixels` per world unit. Its pixel size rounds up, so
+ * neighbouring squares overlap by at most a pixel and never leave a seam. */
+function paintChunk(art: Sprites, layer: Layer, i: number, j: number, pixels: number): HTMLCanvasElement | null {
+    const left = SCENERY.left + i * CHUNK;
+    const top = SCENERY.top + j * CHUNK;
+    const touches = (x: number, y: number, r: number) =>
+        x + r > left && x - r < left + CHUNK && y + r > top && y - r < top + CHUNK;
+    const trees = TREES.filter((tree) => touches(tree.x, tree.y, tree.r * 1.2));
+    if (layer === 'canopy' && trees.length === 0) {
+        return null;
+    }
+
+    const chunk = document.createElement('canvas');
+    chunk.width = chunk.height = Math.ceil(CHUNK * pixels);
+    const ctx = chunk.getContext('2d')!;
+    ctx.setTransform(pixels, 0, 0, pixels, -left * pixels, -top * pixels);
+    if (layer === 'ground') {
+        paintGround(ctx, art);
+    } else {
+        for (const tree of trees) {
+            shadow(ctx, tree.x + tree.r * 0.18, tree.y + tree.r * 0.22, tree.r * 0.95, tree.r * 0.85);
+            ctx.drawImage(art.tree, tree.x - tree.r, tree.y - tree.r, tree.r * 2, tree.r * 2);
+        }
+    }
+
+    return chunk;
+}
+
+/** The field, its spawn zones, and the rocks and logs, which players can't walk into. */
+function paintGround(ctx: CanvasRenderingContext2D, art: Sprites) {
+    const grass = ctx.createPattern(art.grass, 'repeat');
+    grass?.setTransform(new DOMMatrix().scale(GRASS_TILE / art.grass.naturalWidth));
+    ctx.fillStyle = grass ?? COLORS.field;
     ctx.fillRect(0, 0, map.width, map.height);
 
     for (const [faction, zone] of Object.entries(map.spawns)) {
@@ -148,74 +267,38 @@ function drawGround(ctx: CanvasRenderingContext2D, art: Sprites | null) {
     // A dark edge where the field meets the forest.
     ctx.strokeStyle = 'rgba(10, 20, 12, 0.45)';
     ctx.lineWidth = 14;
-    ctx.lineJoin = 'miter';
     ctx.strokeRect(0, 0, map.width, map.height);
-}
-
-/** The grass tile as a pattern, made once per canvas. */
-function grass(ctx: CanvasRenderingContext2D, art: Sprites): CanvasPattern | null {
-    if (grassPattern?.ctx !== ctx) {
-        const pattern = ctx.createPattern(art.grass, 'repeat');
-        pattern?.setTransform(new DOMMatrix().scale(GRASS_TILE / art.grass.naturalWidth));
-        grassPattern = { ctx, pattern };
-    }
-
-    return grassPattern.pattern;
-}
-
-function drawObstacles(ctx: CanvasRenderingContext2D, art: Sprites | null, view: View) {
-    const near = (x: number, y: number, r: number) =>
-        x + r > view.left && x - r < view.right && y + r > view.top && y - r < view.bottom;
-
-    if (!art) {
-        ctx.fillStyle = COLORS.obstacle;
-        for (const obstacle of map.obstacles) {
-            ctx.beginPath();
-            if (obstacle.kind === 'circle') {
-                ctx.arc(obstacle.x, obstacle.y, obstacle.r ?? 0, 0, Math.PI * 2);
-            } else {
-                ctx.roundRect(obstacle.x, obstacle.y, obstacle.w ?? 0, obstacle.h ?? 0, 8);
-            }
-            ctx.fill();
-        }
-
-        return;
-    }
 
     for (const obstacle of map.obstacles) {
         if (obstacle.kind === 'circle') {
             const r = obstacle.r ?? 0;
-            if (!near(obstacle.x, obstacle.y, r * 1.4)) {
-                continue;
-            }
-            if (r >= TREE_RADIUS) {
-                drawTree(ctx, art, obstacle.x, obstacle.y, r * 1.3);
-            } else {
+            if (r < TREE_RADIUS) {
                 shadow(ctx, obstacle.x + r * 0.15, obstacle.y + r * 0.2, r, r * 0.9);
                 ctx.drawImage(art.rock, obstacle.x - r * 1.08, obstacle.y - r * 1.08, r * 2.16, r * 2.16);
             }
         } else {
             const w = obstacle.w ?? 0;
             const h = obstacle.h ?? 0;
-            const x = obstacle.x + w / 2;
-            const y = obstacle.y + h / 2;
-            if (!near(x, y, Math.max(w, h))) {
-                continue;
-            }
-            drawLog(ctx, art.log, x, y, w, h);
-        }
-    }
-
-    for (const tree of BORDER_TREES) {
-        if (near(tree.x, tree.y, tree.r)) {
-            drawTree(ctx, art, tree.x, tree.y, tree.r);
+            drawLog(ctx, art.log, obstacle.x + w / 2, obstacle.y + h / 2, w, h);
         }
     }
 }
 
-function drawTree(ctx: CanvasRenderingContext2D, art: Sprites, x: number, y: number, r: number) {
-    shadow(ctx, x + r * 0.18, y + r * 0.22, r * 0.95, r * 0.85);
-    ctx.drawImage(art.tree, x - r, y - r, r * 2, r * 2);
+/** Plain shapes on a dark field, while the art loads or if it fails to. */
+function drawPlainArena(ctx: CanvasRenderingContext2D) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(0, 0, map.width, map.height);
+    ctx.fillStyle = COLORS.obstacle;
+    for (const obstacle of map.obstacles) {
+        ctx.beginPath();
+        if (obstacle.kind === 'circle') {
+            ctx.arc(obstacle.x, obstacle.y, obstacle.r ?? 0, 0, Math.PI * 2);
+        } else {
+            ctx.roundRect(obstacle.x, obstacle.y, obstacle.w ?? 0, obstacle.h ?? 0, 8);
+        }
+        ctx.fill();
+    }
 }
 
 /** A log lying along the wall's long side, a little thicker than the wall so its bark covers the edges. */
