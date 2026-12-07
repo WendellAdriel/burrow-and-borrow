@@ -1,5 +1,4 @@
 @import 'tailwindcss';
 
-kbd {
-    @apply inline-block min-w-6 rounded border border-b-2 border-slate-600 bg-slate-800 px-1.5 text-center font-sans text-xs leading-5 text-slate-100;
-}
+/* Screens with room for the full-size minimap: wide and tall, so phones in landscape keep the small one. */
+@custom-variant roomy (@media (min-width: 640px) and (min-height: 560px));
