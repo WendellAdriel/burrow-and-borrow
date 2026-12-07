@@ -13,7 +13,8 @@
         "lint": "astro check && prettier --check .",
         "format": "prettier --write .",
         "astro": "astro",
-        "vectors": "node scripts/generate-protocol-vectors.mjs && prettier --write protocol"
+        "vectors": "node scripts/generate-protocol-vectors.mjs && prettier --write protocol",
+        "map": "node scripts/generate-map.mjs && prettier --write protocol/map.json"
     },
     "dependencies": {
         "@astrojs/react": "^7.1.9",

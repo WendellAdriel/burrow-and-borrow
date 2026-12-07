@@ -1,4 +1,4 @@
-.PHONY: test lint build check vectors
+.PHONY: test lint build check vectors map
 
 test:
 	npm test
@@ -13,3 +13,6 @@ check: test lint build
 
 vectors:
 	npm run vectors
+
+map:
+	npm run map
