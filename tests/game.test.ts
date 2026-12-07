@@ -6,6 +6,7 @@ import { isOffensive } from '../src/lib/names';
 import { encodeInput, type Frame, type Input, type Player } from '../src/lib/protocol';
 import { Prediction, lagFrom, push } from '../src/lib/predict';
 import { formatDuration } from '../src/lib/scorecard';
+import { OwnShots } from '../src/lib/shots';
 import { serverFor } from '../src/lib/servers';
 import { COATS, coatOf, shiftHue } from '../src/lib/sprites';
 
@@ -250,5 +251,45 @@ describe('prediction', () => {
     test('estimates the lag as the median round trip, ignoring one slow ping', () => {
         expect(lagFrom([])).toBeNull();
         expect(lagFrom([120, 900, 110, 130, 125])).toBe(125);
+    });
+});
+
+describe('own shots', () => {
+    // The server has you at (1000, 1000); you are drawn 40 units further east, aiming north.
+    const me = { x: 1000, y: 1000 };
+    const offset = { x: 40, y: 0 };
+    const north = -Math.PI / 2;
+    const fresh = { x: 1000, y: 935, angle: north, faction: 0 };
+
+    test('start from where you are drawn and glide onto the server path over 250 ms', () => {
+        const shots = new OwnShots();
+        shots.update([fresh], 0, me, offset, 1, 0);
+
+        expect(shots.shift([fresh], 0)[0]).toMatchObject({ x: 1040, y: 935 });
+        expect(shots.shift([fresh], 125)[0].x).toBeCloseTo(1020, 6);
+        expect(shots.shift([fresh], 250)[0].x).toBe(1000);
+    });
+
+    test('keep gliding in the next frame, one step further north', () => {
+        const shots = new OwnShots();
+        shots.update([fresh], 0, me, offset, 1, 0);
+        const next = { ...fresh, y: 890 };
+
+        shots.update([next], 0, { x: 1000, y: 1000 }, { x: 0, y: 0 }, 1, 50);
+
+        // Its shift is still the 40 from when it left, 4/5 of the way through, not the new 0.
+        expect(shots.shift([next], 50)[0].x).toBeCloseTo(1032, 6);
+    });
+
+    test("leave the other faction's bullets and your teammates' bullets alone", () => {
+        const enemy = { ...fresh, faction: 1 };
+        const beside = { ...fresh, x: 1030 };
+        const behind = { ...fresh, y: 1065 };
+        const far = { ...fresh, y: 700 };
+        const shots = new OwnShots();
+
+        shots.update([enemy, beside, behind, far], 0, me, offset, 1, 0);
+
+        expect(shots.shift([enemy, beside, behind, far], 0)).toEqual([enemy, beside, behind, far]);
     });
 });

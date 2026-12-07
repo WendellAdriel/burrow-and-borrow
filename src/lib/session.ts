@@ -1,6 +1,7 @@
 import { keyboardInput, RESEND_MS, sendDue, stick } from './controls';
 import { interpolate } from './interpolate';
 import { Prediction, lagFrom } from './predict';
+import { OwnShots } from './shots';
 import {
     FLAG,
     FRAME_LINK_UP,
@@ -102,6 +103,7 @@ export function play(
     let aimAngle = 0;
     let effects = { speedSince: 0, rapidSince: 0 };
     let prediction = new Prediction();
+    let shots = new OwnShots();
     let pings: number[] = [];
     let pingSentAt = 0;
     let pongAt = 0;
@@ -111,6 +113,7 @@ export function play(
         previous = latest = null;
         lastSent = null;
         prediction = new Prediction();
+        shots = new OwnShots();
         pings = [];
         pingSentAt = pongAt = 0;
         socket = new WebSocket(url);
@@ -140,6 +143,15 @@ export function play(
             latest = decodeFrame(data);
             latestAt = performance.now();
             predict(latest);
+            const self = latest.players[0];
+            shots.update(
+                latest.bullets,
+                me >>> 31,
+                self,
+                prediction.started ? { x: prediction.x - self.x, y: prediction.y - self.y } : { x: 0, y: 0 },
+                previous ? Math.max(latest.tick - previous.tick, 1) : 1,
+                latestAt,
+            );
             return;
         }
         const message = parseServerMessage(data);
@@ -239,7 +251,8 @@ export function play(
                   ? { ...player, x: prediction.x, y: prediction.y, angle: aimAngle }
                   : { ...player, angle: aimAngle },
         );
-        draw(ctx, canvas, { players, bullets: trailing(latest.bullets, t), powerUps: latest.powerUps, me, now });
+        const bullets = shots.shift(trailing(latest.bullets, t), now);
+        draw(ctx, canvas, { players, bullets, powerUps: latest.powerUps, me, now });
     }
 
     // Frames stop in hidden tabs, so input that must go out now (a release) and the keepalive use a timer too.
