@@ -62,7 +62,7 @@ function hsv(hue: number, saturation: number, value: number): [number, number, n
 
 export interface Sprites {
     /** Each faction's mascot in every coat, in the order of COATS. */
-    bodies: Record<Faction, CanvasImageSource[]>;
+    bodies: Record<Faction, (HTMLImageElement | HTMLCanvasElement)[]>;
     blaster: HTMLImageElement;
     tree: HTMLImageElement;
     rock: HTMLImageElement;
@@ -102,7 +102,7 @@ async function load(): Promise<Sprites> {
 }
 
 /** Paints the mascot once per coat up front, so drawing a player is a plain image copy. */
-function coats(body: HTMLImageElement, faction: Faction): CanvasImageSource[] {
+function coats(body: HTMLImageElement, faction: Faction): (HTMLImageElement | HTMLCanvasElement)[] {
     return COATS[faction].map(({ shift }) => {
         if (shift === 0) {
             return body;

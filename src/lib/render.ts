@@ -64,15 +64,15 @@ export function fit(canvas: HTMLCanvasElement): { width: number; height: number;
 const BORDER_TREES = (() => {
     const trees: { x: number; y: number; r: number }[] = [];
     const step = 170;
-    const add = (x: number, y: number, i: number) => trees.push({ x, y, r: 95 + ((i * 37) % 45) });
-    let i = 0;
-    for (let x = -80; x <= map.width + 80; x += step) {
-        add(x, -90 - (i % 2) * 40, i++);
-        add(x + step / 2, map.height + 90 + (i % 2) * 40, i++);
+    const add = (x: number, y: number) => trees.push({ x, y, r: 95 + ((trees.length * 37) % 45) });
+    // Every other tree in a row stands further back, so the edge looks ragged on all four sides.
+    for (let i = 0, x = -80; x <= map.width + 80; i++, x += step) {
+        add(x, -90 - (i % 2) * 40);
+        add(x + step / 2, map.height + 90 + ((i + 1) % 2) * 40);
     }
-    for (let y = 60; y <= map.height - 60; y += step) {
-        add(-90 - (i % 2) * 40, y, i++);
-        add(map.width + 90 + (i % 2) * 40, y + step / 2, i++);
+    for (let i = 0, y = 60; y <= map.height - 60; i++, y += step) {
+        add(-90 - (i % 2) * 40, y);
+        add(map.width + 90 + ((i + 1) % 2) * 40, y + step / 2);
     }
 
     return trees;
@@ -116,10 +116,9 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
             drawPowerUp(ctx, powerUp, scene.now);
         }
     }
-    // The receiving player is drawn last, on top of everyone near them.
-    for (const player of [...scene.players].reverse()) {
-        if (player.hp > 0 && visible(player.x, player.y)) {
-            drawPlayer(ctx, art, player, player.id === scene.me, scale, scene.now);
+    for (const player of scene.players) {
+        if (player !== me && player.hp > 0 && visible(player.x, player.y)) {
+            drawPlayer(ctx, art, player, false, scale, scene.now);
         }
     }
     for (const bullet of scene.bullets) {
@@ -127,8 +126,12 @@ export function draw(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, s
             drawBullet(ctx, bullet);
         }
     }
-    // Obstacles go over players and bullets, so tree canopies hide what walks under their edge.
+    // Obstacles go over others and bullets, so tree canopies hide what walks under their edge. The
+    // receiving player is drawn last, so they never lose sight of themselves.
     drawObstacles(ctx, art, view);
+    if (me && me.hp > 0) {
+        drawPlayer(ctx, art, me, true, scale, scene.now);
+    }
 }
 
 function drawGround(ctx: CanvasRenderingContext2D, art: Sprites | null) {
@@ -145,6 +148,7 @@ function drawGround(ctx: CanvasRenderingContext2D, art: Sprites | null) {
     // A dark edge where the field meets the forest.
     ctx.strokeStyle = 'rgba(10, 20, 12, 0.45)';
     ctx.lineWidth = 14;
+    ctx.lineJoin = 'miter';
     ctx.strokeRect(0, 0, map.width, map.height);
 }
 
@@ -309,7 +313,7 @@ function drawPlayer(
             drawBlaster(ctx, art.blaster, x, y, angle);
         }
         const size = BODY_SIZE[faction];
-        const { width, height } = body as HTMLImageElement | HTMLCanvasElement;
+        const { width, height } = body;
         const fitTo = size / Math.max(width, height);
         ctx.drawImage(body, x - (width * fitTo) / 2, y - (height * fitTo) / 2, width * fitTo, height * fitTo);
         if (!behind) {
