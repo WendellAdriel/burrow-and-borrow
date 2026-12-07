@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import map from '../../protocol/map.json';
+import { MAP_SIZE as map } from '../lib/arenas';
 import { clampCamera, fromMinimap, pan, type Camera } from '../lib/camera';
 import { FACTIONS, type Battle, type Faction } from '../lib/protocol';
 import { addTroop, type AddedTroop, type AddResult } from '../lib/reinforce';

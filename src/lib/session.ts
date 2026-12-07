@@ -1,4 +1,4 @@
-import map from '../../protocol/map.json';
+import { MAPS } from './arenas';
 import { busiest, clampCamera, viewDue, viewOf, type Camera } from './camera';
 import { interpolate } from './interpolate';
 import {
@@ -13,6 +13,9 @@ import {
     type View,
 } from './protocol';
 import { COLORS, draw, fit, zoom } from './render';
+
+// Phase 5 draws each battle's own arena. Until then every battle is fought in the forest.
+const map = MAPS.forest;
 
 /** Servers send 10 frames a second. */
 const FRAME_MS = 100;

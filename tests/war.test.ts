@@ -6,7 +6,7 @@ import { serverFor } from '../src/lib/servers';
 import { COATS, coatOf, shiftHue } from '../src/lib/sprites';
 
 function troop(id: number, x: number, y: number, angle = 0): Troop {
-    return { id, x, y, angle, hp: 100, flags: 0, adjective: 0, noun: 0 };
+    return { id, x, y, angle, hp: 100, flags: 0, adjective: 0, noun: 0, class: 0 };
 }
 
 function frame(troops: Troop[]): Frame {

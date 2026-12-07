@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import map from '../protocol/map.json';
+import { MAP_SIZE as map } from '../src/lib/arenas';
 import { busiest, clampCamera, fromMinimap, pan, viewOf, viewDue } from '../src/lib/camera';
 import { addTroop } from '../src/lib/reinforce';
 

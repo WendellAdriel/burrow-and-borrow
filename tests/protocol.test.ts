@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import arenaVectors from '../protocol/vectors/arenas.json';
 import frameVectors from '../protocol/vectors/frame.json';
 import minimapVectors from '../protocol/vectors/minimap.json';
 import textVectors from '../protocol/vectors/text.json';
+import { ARENAS, arenaFor } from '../src/lib/arenas';
 import {
+    CLASSES,
     decodeBinary,
     decodeFrame,
     decodeMinimap,
@@ -56,5 +59,16 @@ describe('text messages', () => {
 
     test('rejects an unknown type', () => {
         expect(() => parseServerMessage('{"type":"teleport"}')).toThrow();
+    });
+});
+
+describe('arenas', () => {
+    test.each(arenaVectors.cases)('battle $battle is fought in the $arena', ({ battle, arena }) => {
+        expect(arenaFor(battle)).toBe(arena);
+    });
+
+    test('the client lists the arenas and classes in the protocol order', () => {
+        expect(ARENAS).toEqual(arenaVectors.order);
+        expect(CLASSES).toEqual(arenaVectors.classes);
     });
 });

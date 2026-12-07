@@ -15,7 +15,7 @@ for (const [faction, nouns] of Object.entries(tags.nouns)) {
     }
 }
 
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 const MAX_POSITION = 8191.875;
 const SCALE = 8;
 const FRAME_CAPS = { troops: 600, bullets: 1024, powerUps: 48 };
@@ -27,6 +27,13 @@ const SHIELD = 2;
 const PROTECTED = 4;
 const SPEED = 8;
 const RAPID = 16;
+const DAMAGE = 32;
+const RICOCHET = 64;
+const OVERSHIELD = 128;
+const CLASSES = ['grunt', 'heavy', 'scout', 'sniper', 'medic'];
+const ARENAS = ['forest', 'desert', 'snow', 'swamp', 'ruins'];
+/** Power-up IDs of the airdrop: Gopherz owns the even one and Crustaceanz the odd one. */
+const AIRDROP_IDS = [254, 255];
 const CRUSTACEAN = 0x80000000;
 const EVENT_TYPES = { bullet: 1, special: 2, claim: 3, pickup: 4, spawn: 5, hit: 6, kill: 7 };
 
@@ -106,6 +113,7 @@ function writeTroop(writer, troop) {
     writer.u8(troop.flags);
     writer.u8(troop.adjective);
     writer.u8(troop.noun);
+    writer.u8(troop.class);
 }
 
 function decodedTroop(troop) {
@@ -113,7 +121,18 @@ function decodedTroop(troop) {
 }
 
 function troop(id, x, y, extra = {}) {
-    return { id, x, y, angle: 0, hp: 100, flags: 0, adjective: id % tags.adjectives.length, noun: id % 24, ...extra };
+    return {
+        id,
+        x,
+        y,
+        angle: 0,
+        hp: 100,
+        flags: 0,
+        adjective: id % tags.adjectives.length,
+        noun: id % 24,
+        class: 0,
+        ...extra,
+    };
 }
 
 function writeBullet(writer, bullet) {
@@ -183,13 +202,21 @@ function negativeHalfUnitAngle() {
     throw new Error('no angle lands exactly on a negative half unit');
 }
 
-const gopher = troop(7, 3200.5, 1800.25, { angle: 0.75, flags: SPEED, adjective: 2, noun: 0 });
+const gopher = troop(7, 3200.5, 1800.25, {
+    angle: 0.75,
+    hp: 250,
+    flags: SPEED | DAMAGE,
+    adjective: 2,
+    noun: 0,
+    class: 1,
+});
 const crab = troop(CRUSTACEAN + 3, 3300, 1790.125, {
     angle: -1.25,
     hp: 40,
-    flags: REINFORCEMENT | SHIELD | RAPID,
+    flags: REINFORCEMENT | SHIELD | RAPID | RICOCHET | OVERSHIELD,
     adjective: 55,
     noun: 23,
+    class: 4,
 });
 
 const frames = {
@@ -199,7 +226,12 @@ const frames = {
             flags: 1,
             ace: 7,
             veteran: CRUSTACEAN + 3,
-            troops: [gopher, crab, troop(12, 3150, 1840, { angle: 3, flags: PROTECTED })],
+            troops: [
+                gopher,
+                crab,
+                troop(12, 3150, 1840, { angle: 3, flags: PROTECTED, class: 2 }),
+                troop(13, 3160, 1850, { hp: 60, class: 3 }),
+            ],
             bullets: [
                 { x: 3220, y: 1810, angle: 0.75, faction: 0 },
                 { x: 3280, y: 1795, angle: 2.5, faction: 1 },
@@ -207,6 +239,9 @@ const frames = {
             powerUps: [
                 { id: 0, kind: 1, x: 3050, y: 1700 },
                 { id: 5, kind: 2, x: 3400, y: 1900 },
+                { id: 8, kind: 3, x: 3100, y: 1750 },
+                { id: 11, kind: 7, x: 3350, y: 1880 },
+                { id: AIRDROP_IDS[1], kind: 6, x: 4000, y: 1300 },
             ],
         }),
         frameCase('an empty view while the link is down', { ...emptyFrame(), tick: 900, ace: 31 }),
@@ -216,7 +251,7 @@ const frames = {
                 troop(CRUSTACEAN + 9, 9000, 10.0625, { angle: -Math.PI / 2 }),
                 troop(22, 8000, 5000, { angle: 7 }),
                 troop(23, 0.0625, 4999.9375, { angle: negativeHalfUnitAngle() }),
-                troop(24, 10, 10, { angle: 1e20, flags: 0xff }),
+                troop(24, 10, 10, { angle: 1e20, flags: 0xff, class: 0xff }),
                 // Scaled past 2^62 with nonzero low bits: encoders write 0.
                 troop(25, 10, 10, { angle: ((2 ** 62 + 1024) * Math.PI) / 32768 }),
                 // Scaled near 2^40: encoders keep the low 16 bits, so wrapping through 32 bits fails.
@@ -234,7 +269,7 @@ const frames = {
                 angle: -i * 0.05,
                 faction: i % 2,
             })),
-            powerUps: Array.from({ length: 50 }, (_, i) => ({ id: i, kind: (i % 2) + 1, x: 100 + i * 150, y: 900 })),
+            powerUps: Array.from({ length: 50 }, (_, i) => ({ id: i, kind: (i % 7) + 1, x: 100 + i * 150, y: 900 })),
         }),
     ],
 };
@@ -468,6 +503,8 @@ const ace = { id: 12, tag: 'Brave Gopher', faction: 'gopherz', kills: 9, at: 129
 const veteran = { id: CRUSTACEAN + 31, tag: 'Calm Crab', faction: 'crustaceanz', seconds: 812.25 };
 const battle = {
     id: 1796659200,
+    arena: ARENAS[(1796659200 / 3600) % ARENAS.length],
+    airdrop: { x: 4000, y: 1300, kind: 'overshield' },
     startedAt: '2026-12-07T16:00:00Z',
     endsAt: '2026-12-07T17:00:00Z',
     linkUp: true,
@@ -490,6 +527,7 @@ const quietBattle = {
     biggestLead: null,
     ace: null,
     veteran: null,
+    airdrop: null,
     meters: { gopherz: gopherzMeter },
 };
 delete quietBattle.linkRttMillis;
@@ -497,7 +535,7 @@ delete quietBattle.linkRttMillis;
 const text = {
     viewer: [{ type: 'view', x: 3200, y: 1800, w: 1600, h: 900 }],
     server: [
-        { type: 'welcome', protocol: PROTOCOL, server: 'gopherz' },
+        { type: 'welcome', protocol: PROTOCOL, server: 'gopherz', arena: 'snow' },
         { type: 'battle', ...battle },
         { type: 'battle', ...quietBattle },
     ],
@@ -554,6 +592,19 @@ const tagVectors = {
     ],
 };
 
+// A battle's arena is its UTC hour since 1970 modulo the five arenas, so both servers agree. The
+// modulo never goes negative, so an hour before 1970 still names an arena.
+const arenaVectors = {
+    order: ARENAS,
+    classes: CLASSES,
+    cases: [-3601, -3600, -1, 0, 3600, 1796659200, 1796662800, 1796677200, 1796677200 + 3599, 1796691600].map(
+        (battle) => ({
+            battle,
+            arena: ARENAS[((Math.floor(battle / 3600) % ARENAS.length) + ARENAS.length) % ARENAS.length],
+        }),
+    ),
+};
+
 rmSync(vectorsDir, { recursive: true, force: true });
 mkdirSync(vectorsDir, { recursive: true });
 for (const [file, vectors] of Object.entries({
@@ -561,6 +612,7 @@ for (const [file, vectors] of Object.entries({
     minimap: minimaps,
     link: links,
     tags: tagVectors,
+    arenas: arenaVectors,
     text,
 })) {
     writeFileSync(`${vectorsDir}${file}.json`, `${JSON.stringify(vectors, null, 4)}\n`);

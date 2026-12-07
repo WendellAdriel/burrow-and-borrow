@@ -1,4 +1,4 @@
-import map from '../../protocol/map.json';
+import { MAP_SIZE as map } from './arenas';
 import { MINIMAP_CELL, type Dot, type View } from './protocol';
 
 /** The world point at the center of the screen. */

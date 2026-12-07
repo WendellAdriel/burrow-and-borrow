@@ -52,7 +52,7 @@ Then open http://localhost:4321. Without those variables, the client uses the se
 ```shell
 make check     # vitest, astro check, prettier, and the build
 make vectors   # regenerate protocol/vectors after a protocol change
-make map       # regenerate protocol/map.json from its seeded script
+make map       # regenerate protocol/maps from their seeded script
 ```
 
 After a protocol change, run `make protocol-sync` in both server repos.

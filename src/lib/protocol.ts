@@ -1,7 +1,8 @@
 // Client side of protocol/PROTOCOL.md. Keep it in step with the golden vectors in protocol/vectors.
 import tags from '../../protocol/tags.json';
+import type { Arena } from './arenas';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const FRAME_KIND = 1;
 const MINIMAP_KIND = 2;
@@ -12,7 +13,20 @@ const MAX_MINIMAP_TROOPS = 2048;
 const POSITION_SCALE = 8;
 
 /** Troop record flags. */
-export const FLAG = { reinforcement: 1, shield: 2, protected: 4, speed: 8, rapid: 16 } as const;
+export const FLAG = {
+    reinforcement: 1,
+    shield: 2,
+    protected: 4,
+    speed: 8,
+    rapid: 16,
+    damage: 32,
+    ricochet: 64,
+    overshield: 128,
+} as const;
+export const CLASSES = ['grunt', 'heavy', 'scout', 'sniper', 'medic'] as const;
+export type TroopClass = (typeof CLASSES)[number];
+export const POWER_UP_KINDS = ['speed', 'rapid', 'medkit', 'damage', 'ricochet', 'overshield', 'rally'] as const;
+export type PowerUpKind = (typeof POWER_UP_KINDS)[number];
 /** Frame header flags. */
 export const FRAME_LINK_UP = 1;
 export const MAX_HP = 100;
@@ -30,6 +44,8 @@ export interface Troop {
     flags: number;
     adjective: number;
     noun: number;
+    /** Index into CLASSES, kept as sent. */
+    class: number;
 }
 
 export interface Bullet {
@@ -128,6 +144,9 @@ export interface Veteran {
 
 export interface Battle {
     id: number;
+    arena: Arena;
+    /** The crate waiting on the map, or null. */
+    airdrop: { x: number; y: number; kind: PowerUpKind } | null;
     startedAt: string;
     endsAt: string;
     linkUp: boolean;
@@ -143,7 +162,8 @@ export interface Battle {
     meters: Partial<Record<Faction, Meter>>;
 }
 
-export type ServerMessage = { type: 'welcome'; protocol: number; server: Faction } | ({ type: 'battle' } & Battle);
+export type ServerMessage =
+    { type: 'welcome'; protocol: number; server: Faction; arena: Arena } | ({ type: 'battle' } & Battle);
 
 const SERVER_MESSAGE_TYPES = new Set(['welcome', 'battle']);
 export const FACTIONS: Faction[] = ['gopherz', 'crustaceanz'];
@@ -223,6 +243,7 @@ function readTroop(reader: Reader): Troop {
         flags: reader.u8(),
         adjective: reader.u8(),
         noun: reader.u8(),
+        class: reader.u8(),
     };
 }
 

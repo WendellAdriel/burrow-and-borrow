@@ -1,6 +1,9 @@
-import map from '../../protocol/map.json';
+import { MAPS } from './arenas';
 import { FLAG, MAX_HP, factionOf, tagOf, type Bullet, type Faction, type PowerUp, type Troop } from './protocol';
 import { coatOf, sprites, type Hero, type Sprites } from './sprites';
+
+// Phase 5 draws each battle's own arena. Until then every battle is fought in the forest.
+const map = MAPS.forest;
 
 export const COLORS = {
     gopherz: '#22d3ee',

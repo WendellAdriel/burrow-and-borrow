@@ -14,7 +14,7 @@
         "format": "prettier --write .",
         "astro": "astro",
         "vectors": "node scripts/generate-protocol-vectors.mjs && prettier --write protocol",
-        "map": "node scripts/generate-map.mjs && prettier --write protocol/map.json"
+        "map": "node scripts/generate-map.mjs && prettier --write protocol/maps"
     },
     "dependencies": {
         "@astrojs/react": "^7.1.9",
