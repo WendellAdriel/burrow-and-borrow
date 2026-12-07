@@ -16,8 +16,7 @@ const SPAWN = { x: 80, y: 2000, w: 300, h: 1000 };
 const SPAWN_CLEARING = 350;
 const POWER_UP_PAIRS = 12;
 /** Kinds the map's spots cycle through. Ricochet and Overshield only come in airdrops. */
-// Phase 4 of the classes and arenas plan adds medkit, rally and damage to the cycle.
-const SPOT_KINDS = ['speed', 'rapid'];
+const SPOT_KINDS = ['speed', 'rapid', 'medkit', 'rally', 'damage'];
 /** One airdrop every 10 minutes, on the center line where both sides are as far. */
 const AIRDROP_Y = [2500, 1300, 3700, 800, 4200, 2500];
 
