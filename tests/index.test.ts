@@ -9,6 +9,7 @@ test('the landing page offers both factions with their live stats', async () => 
 
     expect(html).toContain('Burrow &amp; Borrow');
     expect(html).toContain('action="/play"');
+    expect(html).toMatch(/<input[^>]*name="name"[^>]*required/);
     expect(html).toMatch(/value="gopherz"[^>]*data-stats="https:\/\/gopherz\.laravel\.cloud\/stats"/);
     expect(html).toMatch(/value="crustaceanz"[^>]*data-stats="https:\/\/crustaceanz\.laravel\.cloud\/stats"/);
 });

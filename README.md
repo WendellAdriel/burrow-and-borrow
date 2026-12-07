@@ -6,7 +6,7 @@ A Go vs Rust arena shooter. Gophers and crabs share one arena, and each faction 
 
 Play it at **https://burrow-and-borrow.laravel.cloud**.
 
-Pick a side, walk the arena, and shoot the other faction. A hit is worth 1 point and a kill 10. Speed and rapid-fire power-ups spawn around the map. Each faction has a special with a 15 s cooldown:
+Pick a name and a side, walk the arena, and shoot the other faction. A hit is worth 1 point and a kill 10. Speed and rapid-fire power-ups spawn around the map. Each faction has a special with a 15 s cooldown:
 
 - **Goroutine Burst** (Gopherz) fires 12 bullets in a circle.
 - **Borrow Checker** (Crustaceanz) shields the crab for 2 s.

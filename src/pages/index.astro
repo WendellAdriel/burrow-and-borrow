@@ -42,7 +42,8 @@ const factions = [
                     id="name"
                     maxlength="16"
                     autocomplete="nickname"
-                    placeholder="Leave empty for a random one"
+                    placeholder="Pick a name to play"
+                    required
                     aria-describedby="name-error"
                     class="rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-base text-slate-100 placeholder:text-slate-500"
                 />
@@ -89,7 +90,7 @@ const factions = [
                 Shoot the other faction. A hit is worth 1 point and taking someone out 10. Grab{' '}
                 <span class="font-semibold text-yellow-300">» speed</span> and{' '}
                 <span class="font-semibold text-pink-300">✦ rapid fire</span> power-ups for 8 s each, and use your
-                faction's special every 15 s. Pick a name to get into the hall of fame.
+                faction's special every 15 s. Your name goes into the hall of fame.
             </p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
                 <div>
@@ -150,10 +151,12 @@ const factions = [
             error.textContent = 'Now pick Gopherz or Crustaceanz.';
             return;
         }
+        // The browser stops an empty name, but not one made only of spaces.
+        const missing = name.value.trim() === '';
         const offensive = isOffensive(name.value);
-        error.textContent = offensive ? 'Pick another name, please.' : '';
-        name.setAttribute('aria-invalid', String(offensive));
-        if (offensive) {
+        error.textContent = missing ? 'Pick a name first.' : offensive ? 'Pick another name, please.' : '';
+        name.setAttribute('aria-invalid', String(missing || offensive));
+        if (missing || offensive) {
             event.preventDefault();
             name.focus();
             return;

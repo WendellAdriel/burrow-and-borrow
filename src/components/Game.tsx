@@ -15,16 +15,16 @@ const FACTION_NAMES: Record<Faction, string> = { gopherz: 'Gopherz', crustaceanz
 const SPECIALS: Record<Faction, string> = { gopherz: 'Goroutine Burst', crustaceanz: 'Borrow Checker' };
 const FACTION_TEXT: Record<Faction, string> = { gopherz: 'text-cyan-300', crustaceanz: 'text-orange-300' };
 
-/** The faction and name from the landing page's form. The landing page filters names, and so does
- * this, for links typed by hand. */
-function settings(): { faction: Faction; name: string } {
+/** The faction and name from the landing page's form, or null without a usable name. The landing
+ * page requires and filters names, and so does this, for links typed by hand. */
+function settings(): { faction: Faction; name: string } | null {
     const params = new URLSearchParams(window.location.search);
-    const name = params.get('name') ?? '';
+    const name = (params.get('name') ?? '').trim();
+    if (name === '' || isOffensive(name)) {
+        return null;
+    }
 
-    return {
-        faction: params.get('faction') === 'crustaceanz' ? 'crustaceanz' : 'gopherz',
-        name: isOffensive(name) ? '' : name,
-    };
+    return { faction: params.get('faction') === 'crustaceanz' ? 'crustaceanz' : 'gopherz', name };
 }
 
 export default function Game() {
@@ -41,7 +41,12 @@ export default function Game() {
     const session = useRef<{ welcome: Welcome; joinedAt: number; score: number } | null>(null);
 
     useEffect(() => {
-        const { faction, name } = settings();
+        const picked = settings();
+        if (!picked) {
+            window.location.replace('/');
+            return;
+        }
+        const { faction, name } = picked;
         const touch = window.matchMedia('(pointer: coarse)').matches;
         setFaction(faction);
         setTouch(touch);
