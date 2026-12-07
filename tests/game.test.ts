@@ -5,6 +5,7 @@ import { interpolate } from '../src/lib/interpolate';
 import { isOffensive } from '../src/lib/names';
 import { encodeInput, type Frame, type Input, type Player } from '../src/lib/protocol';
 import { serverFor } from '../src/lib/servers';
+import { COATS, coatOf, shiftHue } from '../src/lib/sprites';
 
 function player(id: number, x: number, y: number, angle = 0): Player {
     return { id, x, y, angle, hp: 100, flags: 0, name: '' };
@@ -129,5 +130,45 @@ describe('sending input', () => {
     test('repeats unchanged input every 100 ms as a keepalive', () => {
         expect(sendDue(bytes({ fire: true }), bytes({ fire: true }), 99)).toBe(false);
         expect(sendDue(bytes({ fire: true }), bytes({ fire: true }), 100)).toBe(true);
+    });
+});
+
+describe('coats', () => {
+    test('give each faction at least four colors spread over its players', () => {
+        for (const faction of ['gopherz', 'crustaceanz'] as const) {
+            const base = faction === 'crustaceanz' ? 0x80000000 : 0;
+            const coats = new Set(Array.from({ length: 20 }, (_, i) => coatOf(base + i + 1, faction)));
+
+            expect(coats.size).toBeGreaterThanOrEqual(4);
+            expect(COATS[faction].length).toBeGreaterThanOrEqual(4);
+        }
+    });
+
+    test('ignore the faction bit, so a crab keeps its coat on both servers', () => {
+        expect(coatOf(0x80000003, 'crustaceanz')).toBe(coatOf(3, 'crustaceanz'));
+    });
+
+    test('recolor only the body and leave eyes, teeth and the pale belly alone', () => {
+        const gopherBlue = [0, 190, 230, 255];
+        const white = [250, 250, 250, 255];
+        const black = [10, 15, 30, 255];
+        const belly = [245, 215, 175, 255];
+        const pixels = new Uint8ClampedArray([...gopherBlue, ...white, ...black, ...belly]);
+
+        shiftHue(pixels, 195, -80);
+
+        // A cyan near 190° turned by -80° lands near 110°, a clear green.
+        const [r, g, b] = pixels.slice(0, 3);
+        expect(g).toBeGreaterThan(r + 50);
+        expect(g).toBeGreaterThan(b + 50);
+        expect([...pixels.slice(4)]).toEqual([...white, ...black, ...belly]);
+    });
+
+    test('leave strong colors far from the body hue alone', () => {
+        const pink = new Uint8ClampedArray([240, 60, 150, 255]);
+
+        shiftHue(pink, 195, 40);
+
+        expect([...pink]).toEqual([240, 60, 150, 255]);
     });
 });
