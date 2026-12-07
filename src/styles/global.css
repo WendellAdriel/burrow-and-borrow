@@ -1,1 +1,5 @@
 @import 'tailwindcss';
+
+kbd {
+    @apply inline-block min-w-6 rounded border border-b-2 border-slate-600 bg-slate-800 px-1.5 text-center font-sans text-xs leading-5 text-slate-100;
+}
