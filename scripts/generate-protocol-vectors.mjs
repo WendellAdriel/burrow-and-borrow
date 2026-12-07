@@ -357,6 +357,8 @@ function writeEvent(writer, event) {
             writer.position(event.x);
             writer.position(event.y);
             writer.angle(event.angle);
+            writer.u8(event.class);
+            writer.u8(event.flags);
             break;
         case 'special':
             writer.u32(event.troopId);
@@ -410,7 +412,7 @@ function linkCase(name, value) {
 }
 
 const everyEvent = [
-    { type: 'bullet', bulletId: 501, shooterId: 7, x: 3220, y: 1810, angle: 0.75 },
+    { type: 'bullet', bulletId: 501, shooterId: 7, x: 3220, y: 1810, angle: 0.75, class: 3, flags: 96 },
     { type: 'special', troopId: 7 },
     { type: 'claim', powerUpId: 1, troopId: 7 },
     { type: 'pickup', powerUpId: 0, troopId: 12 },
@@ -430,8 +432,26 @@ const links = {
                 troop(CRUSTACEAN + 9, 10.0625, MAX_POSITION, { angle: -7 }),
             ],
             events: [
-                { type: 'bullet', bulletId: CRUSTACEAN + 1, shooterId: CRUSTACEAN + 9, x: 9000, y: 0, angle: -Math.PI },
-                { type: 'bullet', bulletId: CRUSTACEAN + 2, shooterId: CRUSTACEAN + 9, x: 10, y: 10, angle: -1e20 },
+                {
+                    type: 'bullet',
+                    bulletId: CRUSTACEAN + 1,
+                    shooterId: CRUSTACEAN + 9,
+                    x: 9000,
+                    y: 0,
+                    angle: -Math.PI,
+                    class: 1,
+                    flags: 0,
+                },
+                {
+                    type: 'bullet',
+                    bulletId: CRUSTACEAN + 2,
+                    shooterId: CRUSTACEAN + 9,
+                    x: 10,
+                    y: 10,
+                    angle: -1e20,
+                    class: 0xff,
+                    flags: 0xff,
+                },
             ],
         }),
     ],
@@ -475,6 +495,13 @@ const totals = (overrides) => ({
     specialEffect: 6,
     powerUps: 5,
     averageLifespanSeconds: 42.5,
+    classes: {
+        grunt: { fielded: 34, kills: 20, deaths: 21 },
+        heavy: { fielded: 4, kills: 3, deaths: 2 },
+        scout: { fielded: 5, kills: 1, deaths: 4 },
+        sniper: { fielded: 5, kills: 5, deaths: 2 },
+        medic: { fielded: 4, kills: 1, deaths: 3 },
+    },
     ...overrides,
 });
 const gopherzMeter = {
@@ -499,7 +526,17 @@ const gopherzRuntime = {
     peakTasks: 260,
 };
 const crustaceanzRuntime = { ...gopherzRuntime, runtime: 'rust1.100.1', peakRssBytes: 33554432, peakTasks: 210 };
-const ace = { id: 12, tag: 'Brave Gopher', faction: 'gopherz', kills: 9, at: 1290.5 };
+const ace = { id: 12, tag: 'Brave Gopher', faction: 'gopherz', class: 'grunt', kills: 9, at: 1290.5 };
+const sniperAce = {
+    id: CRUSTACEAN + 4,
+    tag: 'Calm Crab',
+    faction: 'crustaceanz',
+    class: 'sniper',
+    kills: 5,
+    at: 2004.25,
+};
+const classAces = { grunt: ace, heavy: null, scout: null, sniper: sniperAce, medic: null };
+const noClassAces = { grunt: null, heavy: null, scout: null, sniper: null, medic: null };
 const veteran = { id: CRUSTACEAN + 31, tag: 'Calm Crab', faction: 'crustaceanz', seconds: 812.25 };
 const battle = {
     id: 1796659200,
@@ -515,6 +552,7 @@ const battle = {
     biggestLead: { faction: 'gopherz', kills: 9 },
     factions: { gopherz: totals({}), crustaceanz: totals({ kills: 32, deaths: 30, specialEffect: 11 }) },
     ace,
+    classAces,
     veteran,
     runtime: { gopherz: gopherzRuntime, crustaceanz: crustaceanzRuntime },
     meters: { gopherz: gopherzMeter, crustaceanz: crustaceanzMeter },
@@ -526,6 +564,7 @@ const quietBattle = {
     leadChanges: 0,
     biggestLead: null,
     ace: null,
+    classAces: noClassAces,
     veteran: null,
     airdrop: null,
     meters: { gopherz: gopherzMeter },
@@ -548,6 +587,7 @@ const text = {
             final: false,
             totals: totals({}),
             ace,
+            classAces: { ...noClassAces, grunt: ace },
             veteran: null,
             viewers: 4,
             meter: gopherzMeter,
@@ -561,6 +601,7 @@ const text = {
             final: true,
             totals: totals({ kills: 32 }),
             ace: null,
+            classAces: { ...noClassAces, sniper: sniperAce },
             veteran,
             viewers: 0,
             meter: crustaceanzMeter,

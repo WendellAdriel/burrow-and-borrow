@@ -114,6 +114,13 @@ export interface Totals {
     specialEffect: number;
     powerUps: number;
     averageLifespanSeconds: number;
+    classes: Record<TroopClass, ClassTotals>;
+}
+
+export interface ClassTotals {
+    fielded: number;
+    kills: number;
+    deaths: number;
 }
 
 export interface Runtime {
@@ -131,6 +138,7 @@ export interface Ace {
     id: number;
     tag: string;
     faction: Faction;
+    class: TroopClass;
     kills: number;
     at: number;
 }
@@ -157,6 +165,7 @@ export interface Battle {
     biggestLead: { faction: Faction; kills: number } | null;
     factions: Record<Faction, Totals>;
     ace: Ace | null;
+    classAces: Record<TroopClass, Ace | null>;
     veteran: Veteran | null;
     runtime: Partial<Record<Faction, Runtime>>;
     meters: Partial<Record<Faction, Meter>>;
