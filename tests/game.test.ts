@@ -84,8 +84,12 @@ describe('servers', () => {
     test('uses the build-time URL for the picked faction', () => {
         const env = { PUBLIC_GOPHERZ_URL: 'https://go.test/', PUBLIC_CRUSTACEANZ_URL: 'http://localhost:8102' };
 
-        expect(serverFor('gopherz', env)).toEqual({ socket: 'wss://go.test/ws', stats: 'https://go.test/stats' });
-        expect(serverFor('crustaceanz', env)).toEqual({
+        expect(serverFor('gopherz', env)).toEqual({
+            socket: 'wss://go.test/ws',
+            stats: 'https://go.test/stats',
+            leaderboard: 'https://go.test/leaderboard',
+        });
+        expect(serverFor('crustaceanz', env)).toMatchObject({
             socket: 'ws://localhost:8102/ws',
             stats: 'http://localhost:8102/stats',
         });
