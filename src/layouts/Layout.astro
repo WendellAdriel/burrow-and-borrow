@@ -7,7 +7,7 @@ interface Props {
 
 const { title } = Astro.props;
 const description =
-    'A Go vs Rust arena shooter: Gopherz and Crustaceanz share one arena, each faction run by its own Laravel Go or Laravel Rust server.';
+    'Watch Go and Rust go to war. Gophers on a Laravel Go server and crabs on a Laravel Rust server fight an hourly battle across five arenas, and anyone can send in troops.';
 // Builds set `site`; a page rendered without one, as in tests, falls back to its own URL.
 const base = Astro.site ?? Astro.url;
 const image = new URL('/og.jpg', base).href;
@@ -34,7 +34,7 @@ const canonical = new URL(Astro.url.pathname, base).href;
         <meta property="og:image" content={image} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
-        <meta property="og:image:alt" content="Burrow & Borrow: gophers and crabs trading shots in one arena" />
+        <meta property="og:image:alt" content="Burrow & Borrow: gophers and crabs at war on one battlefield" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
