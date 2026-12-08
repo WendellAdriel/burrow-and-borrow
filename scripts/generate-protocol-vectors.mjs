@@ -541,6 +541,7 @@ const veteran = { id: CRUSTACEAN + 31, tag: 'Calm Crab', faction: 'crustaceanz',
 const battle = {
     id: 1796659200,
     arena: ARENAS[(1796659200 / 3600) % ARENAS.length],
+    sandstorm: false,
     airdrop: { x: 4000, y: 1300, kind: 'overshield' },
     startedAt: '2026-12-07T16:00:00Z',
     endsAt: '2026-12-07T17:00:00Z',
