@@ -114,7 +114,7 @@ export default function BattleStats({ battle, live = false }: { battle: Battle; 
                 <>
                     <h3 className="mt-3 mb-1 font-semibold">By class</h3>
                     <Table
-                        head={['Kills / deaths (fielded)', ...FACTIONS.map((f) => NAMES[f].side)]}
+                        head={['Kills / deaths (fielded)', ...FACTIONS.map((f) => NAMES[f].stack)]}
                         rows={CLASSES.map((troopClass) => [
                             FACTIONS.map((f) => MASCOTS[f][troopClass]).join(' · '),
                             ...FACTIONS.map((f) => {
@@ -143,7 +143,7 @@ function Table({ head, rows }: { head: string[]; rows: string[][] }) {
             <thead>
                 <tr className="text-slate-400">
                     {head.map((cell, i) => (
-                        <th key={i} className={`font-normal ${i ? 'text-right' : 'text-left'}`}>
+                        <th key={i} className={`font-normal ${i ? 'pl-3 text-right' : 'text-left'}`}>
                             {cell}
                         </th>
                     ))}
@@ -154,7 +154,7 @@ function Table({ head, rows }: { head: string[]; rows: string[][] }) {
                     <tr key={label} className="border-t border-slate-800">
                         <td className="py-0.5 text-slate-300">{label}</td>
                         {cells.map((cell, i) => (
-                            <td key={i} className="py-0.5 text-right">
+                            <td key={i} className="py-0.5 pl-3 text-right">
                                 {cell}
                             </td>
                         ))}
