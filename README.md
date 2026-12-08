@@ -2,7 +2,7 @@
 
 # Burrow & Borrow
 
-Total War between Go and Rust. Gophers and crabs fight on one big battlefield, and each faction runs on its own server: Gopherz on [Laravel for Go](https://laravel.com/go) and Crustaceanz on [Laravel for Rust](https://laravel.com/rust). Nobody plays. Everyone watches, and anyone can send in more troops.
+Total War between Go and Rust. Gophers and crabs fight on one big battlefield, and each faction runs on its own server: Gopherz on [Laravel Go](https://laravel.com/go) and Crustaceanz on [Laravel Rust](https://laravel.com/rust). Nobody plays. Everyone watches, and anyone can send in more troops.
 
 Watch it at **https://burrow-and-borrow.laravel.cloud**.
 
