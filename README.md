@@ -8,11 +8,14 @@ Watch it at **https://burrow-and-borrow.laravel.cloud**.
 
 - **A battle every hour.** Each battle runs from one UTC hour to the next. The side with more kills wins, and equal kills are a draw.
 - **Troops are bots.** Each side always has at least 20 troops alive. A troop that dies is gone for the battle, and a side that drops under 20 gets new base troops at once.
-- **Viewers send reinforcements.** The **+ Gopher** and **+ Crustacean** buttons add one troop to that side, once a second per IP address, up to 200 alive a side. Each troop gets a tag such as "Brave Pincer", and **Show me** follows the one you added.
-- **Specials** have a 15 s cooldown. **Goroutine Burst** (Gopherz) fires 12 bullets in a 60° fan. **Borrow Checker** (Crustaceanz) shields the crab for 1 s.
+- **Viewers send reinforcements.** Pick a class above the **+ Gopher** or **+ Crab** button and add one troop of it to that side, up to 200 alive a side. Each IP address waits per class: 1 s for a grunt, 2 s for a scout, 3 s for a sniper or medic and 5 s for a heavy, and a side holds at most 20 heavies. Each troop gets a tag such as "Brave Pincer", and **Show me** follows the one you added.
+- **Five classes.** Grunts (Gopher and Crab) are the all-rounders. Heavies (Big Gopher and Lobster) are twice the size with 250 HP. Scouts (Mini Gopher and Shrimp) are fast and see far with 50 HP. Snipers (Gopher Ranger and Mantis Shrimp) hit for 60 from 1600 units away. Medics (Gopher Doc and Hermit Crab) heal allies around them by 5 HP a second. Base troops come in a fixed mix that is the same on both sides.
+- **Five arenas.** Battles rotate through Forest, Desert, Snow, Swamp and Ruins, one an hour. Snow has ice where troops slide, the swamp has water that halves their speed and fog that halves what bots see, the desert's sandstorms do the same for 2 minutes of every 5, and the ruins are packed with walls. Every map is mirrored, so neither side gets better ground.
+- **Power-ups.** Spots on the map hold speed, rapid fire, a medkit (+50 HP), double damage or a rally banner (Speed for every ally within 400 units). Every 10 minutes an airdrop crate lands on the center line with ricochet bullets, an overshield that soaks up 40 damage, or double damage.
+- **Specials** have a 15 s cooldown. **Goroutine Burst** (Gopherz) fires 8 Grunt-strength bullets in a 60° fan, whatever the class. **Borrow Checker** (Crustaceanz) shields the crab for 1 s.
 - **Heroes.** The troop with the most kills is the Ace, drawn in gold with a star. The troop alive the longest is the Veteran, drawn in silver with a medal.
 
-Drag the map, or use the arrow keys, to look around. Tap the minimap to jump. The stats panel shows the battle so far and both servers' meters side by side, and **History** lists every finished battle with its charts and stats.
+Drag the map, or use the arrow keys, to look around. Tap the minimap to jump. The stats panel shows the battle so far and both servers' meters side by side, and **History** lists every finished battle with its arena, charts and stats, and the Go vs Rust record on each arena.
 
 This repo is the browser client and the shared protocol. The servers live in [burrow-and-borrow-gopherz](https://github.com/WendellAdriel/burrow-and-borrow-gopherz) and [burrow-and-borrow-crustaceanz](https://github.com/WendellAdriel/burrow-and-borrow-crustaceanz).
 
@@ -27,14 +30,14 @@ This repo is the browser client and the shared protocol. The servers live in [bu
 
 ## Benchmarks
 
-Measured on 2026-12-07 in a 2-CPU Linux sandbox, both servers on one machine as release builds, so the link's round trip is under 1 ms. Each side held 200 troops, the `WAR_MAX_TROOPS` cap, and each server had 40 viewer sockets looking at a random 1600 × 900 part of the map that moved every 2 s, for 55 s.
+Measured on 2026-12-08 in a 2-CPU Linux sandbox, both servers on one machine as release builds, so the link's round trip is under 1 ms. Each side held 200 troops, the `WAR_MAX_TROOPS` cap, in the base class mix (120 Grunts and 20 each of Heavies, Scouts, Snipers and Medics, so Medics were healing), and each server had 40 viewer sockets looking at a random 1600 × 900 part of the map that moved every 2 s, for 55 s.
 
 | Server      | Runtime    | Tasks                 | RAM (RSS)   | CPU                | Step, mean of samples | Step, worst sample | Sent            |
 | ----------- | ---------- | --------------------- | ----------- | ------------------ | --------------------- | ------------------ | --------------- |
-| Gopherz     | Go 1.27    | about 297 goroutines  | 35 to 37 MB | 6 to 9% of one CPU | about 400 µs          | 508 µs             | 290 to 460 KB/s |
-| Crustaceanz | Rust 1.100 | about 244 Tokio tasks | 40 to 42 MB | 5 to 7% of one CPU | about 290 µs          | 637 µs             | 340 to 600 KB/s |
+| Gopherz     | Go 1.27    | about 297 goroutines  | 36 to 38 MB | 5 to 8% of one CPU | about 360 µs          | 409 µs             | 390 to 510 KB/s |
+| Crustaceanz | Rust 1.100 | about 245 Tokio tasks | 43 to 46 MB | 5 to 6% of one CPU | about 320 µs          | 647 µs             | 420 to 550 KB/s |
 
-All 80 viewers stayed open and each got about 9.8 frames a second at about 8 KB/s. A step must finish within 50 ms, so 200 a side leaves plenty of room. Laravel Cloud numbers on `flex-512mb` will follow the first deploy.
+All 80 viewers stayed open and each got about 9.8 frames a second at about 9 KB/s. A step must finish within 50 ms, so 200 a side leaves plenty of room. With classes, the Go server stepped a little faster than in the Grunt-only war and the Rust server about 10% slower. Laravel Cloud numbers on `flex-512mb` will follow the first deploy.
 
 ## Running locally
 
