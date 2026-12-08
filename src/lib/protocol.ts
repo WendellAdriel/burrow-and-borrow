@@ -153,6 +153,8 @@ export interface Veteran {
 export interface Battle {
     id: number;
     arena: Arena;
+    /** Set while the desert's sandstorm blows. Missing on battles saved before arenas rotated. */
+    sandstorm?: boolean;
     /** The crate waiting on the map, or null. */
     airdrop: { x: number; y: number; kind: PowerUpKind } | null;
     startedAt: string;

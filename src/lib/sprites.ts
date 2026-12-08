@@ -76,11 +76,29 @@ export interface Sprites {
     bodies: Record<Faction, Record<TroopClass, Art[]>>;
     heroes: Record<Faction, Record<TroopClass, Record<Hero, HTMLCanvasElement>>>;
     blaster: HTMLImageElement;
-    tree: HTMLImageElement;
-    rock: HTMLImageElement;
-    log: HTMLImageElement;
-    grass: HTMLImageElement;
+    /** The ground tiles and obstacle art of every arena, by file name. */
+    scenery: Record<Scenery, HTMLImageElement>;
 }
+
+export const SCENERY_ART = [
+    'grass',
+    'tree',
+    'rock',
+    'log',
+    'sand',
+    'mesa',
+    'cactus',
+    'snow',
+    'pine',
+    'snowrock',
+    'mud',
+    'willow',
+    'swamplog',
+    'cobble',
+    'pillar',
+    'wall',
+] as const;
+export type Scenery = (typeof SCENERY_ART)[number];
 
 let loaded: Sprites | null = null;
 let loading = false;
@@ -102,8 +120,8 @@ export function sprites(): Sprites | null {
 const MASCOT_FILE: Record<Faction, string> = { gopherz: 'gopher', crustaceanz: 'crab' };
 
 async function load(): Promise<Sprites> {
-    const [gopher, crab, blaster, tree, rock, log, grass] = await Promise.all(
-        ['gopher', 'crab', 'blaster', 'tree', 'rock', 'log', 'grass'].map((name) => image(`/sprites/${name}.webp`)),
+    const [gopher, crab, blaster, ...scenery] = await Promise.all(
+        ['gopher', 'crab', 'blaster', ...SCENERY_ART].map((name) => image(`/sprites/${name}.webp`)),
     );
     const grunts: Record<Faction, HTMLImageElement> = { gopherz: gopher, crustaceanz: crab };
     const bodies = {} as Sprites['bodies'];
@@ -135,10 +153,7 @@ async function load(): Promise<Sprites> {
         bodies,
         heroes: heroArt,
         blaster,
-        tree,
-        rock,
-        log,
-        grass,
+        scenery: Object.fromEntries(SCENERY_ART.map((name, i) => [name, scenery[i]])) as Sprites['scenery'],
     };
 }
 

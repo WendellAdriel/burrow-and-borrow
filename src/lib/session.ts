@@ -1,4 +1,4 @@
-import { MAPS } from './arenas';
+import { MAP_SIZE, arenaFor, type Arena } from './arenas';
 import { busiest, clampCamera, viewDue, viewOf, type Camera } from './camera';
 import { interpolate } from './interpolate';
 import {
@@ -12,10 +12,7 @@ import {
     type Minimap,
     type View,
 } from './protocol';
-import { COLORS, draw, fit, zoom } from './render';
-
-// Phase 5 draws each battle's own arena. Until then every battle is fought in the forest.
-const map = MAPS.forest;
+import { COLORS, arenaLook, draw, fit, zoom } from './render';
 
 /** Servers send 10 frames a second. */
 const FRAME_MS = 100;
@@ -56,6 +53,9 @@ export function watch(url: string, canvases: Canvases, camera: WatchCamera, even
     let latestAt = 0;
     let minimap: Minimap = { troops: [] };
     let airdrop: Battle['airdrop'] = null;
+    // The welcome names the arena; until it comes, the clock's hour does.
+    let arena: Arena = arenaFor(Math.floor(Date.now() / 3_600_000) * 3600);
+    let sandstorm = false;
     let lastView: { view: View; at: number } | null = null;
 
     function connect() {
@@ -105,11 +105,14 @@ export function watch(url: string, canvases: Canvases, camera: WatchCamera, even
                 events.status('outdated', '');
                 return;
             }
+            arena = message.arena;
             retryIn = 1000;
             events.status('watching', '');
             return;
         }
         airdrop = message.airdrop;
+        arena = message.arena;
+        sandstorm = message.sandstorm ?? false;
         events.battle(message);
     }
 
@@ -141,12 +144,14 @@ export function watch(url: string, canvases: Canvases, camera: WatchCamera, even
             troops: shown,
             bullets: previous ? flying(previous.bullets, Math.min(Math.max(alpha, 0), 1)) : [],
             powerUps: latest?.powerUps ?? [],
+            arena,
+            sandstorm,
             ace: latest?.ace ?? 0,
             veteran: latest?.veteran ?? 0,
             camera,
             now,
         });
-        drawMinimap(minimapCtx, canvases.minimap, minimap, view, airdrop, now);
+        drawMinimap(minimapCtx, canvases.minimap, arena, minimap, view, airdrop, now);
     }
 
     function onVisibility() {
@@ -185,22 +190,27 @@ function flying(bullets: Bullet[], alpha: number): Bullet[] {
     }));
 }
 
-let minimapBackground: { canvas: HTMLCanvasElement; width: number } | null = null;
+let minimapBackground: { canvas: HTMLCanvasElement; width: number; arena: Arena } | null = null;
 
 /** The whole map: the field and its obstacles, a dot per troop, the airdrop waiting, and the part
  * on screen. */
 function drawMinimap(
     ctx: CanvasRenderingContext2D,
     canvas: HTMLCanvasElement,
+    arena: Arena,
     minimap: Minimap,
     view: View,
     airdrop: Battle['airdrop'],
     now: number,
 ) {
     const { dpr } = fit(canvas);
-    const scale = canvas.width / map.width;
-    if (minimapBackground?.width !== canvas.width) {
-        minimapBackground = { canvas: paintMinimapBackground(canvas.width, canvas.height, scale), width: canvas.width };
+    const scale = canvas.width / MAP_SIZE.width;
+    if (minimapBackground?.width !== canvas.width || minimapBackground.arena !== arena) {
+        minimapBackground = {
+            canvas: paintMinimapBackground(arena, canvas.width, canvas.height, scale),
+            width: canvas.width,
+            arena,
+        };
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(minimapBackground.canvas, 0, 0);
@@ -227,14 +237,19 @@ function drawMinimap(
     ctx.strokeRect(view.x * scale, view.y * scale, view.w * scale, view.h * scale);
 }
 
-function paintMinimapBackground(width: number, height: number, scale: number): HTMLCanvasElement {
+function paintMinimapBackground(arena: Arena, width: number, height: number, scale: number): HTMLCanvasElement {
+    const { map, theme } = arenaLook(arena);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#2f5d22';
+    ctx.fillStyle = theme.minimap;
     ctx.fillRect(0, 0, width, height);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    for (const zone of map.zones) {
+        ctx.fillStyle = zone.kind === 'ice' ? 'rgba(224, 242, 254, 0.8)' : 'rgba(20, 70, 64, 0.85)';
+        ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+    }
     for (const [faction, zone] of Object.entries(map.spawns)) {
         ctx.fillStyle = faction === 'gopherz' ? 'rgba(34, 211, 238, 0.35)' : 'rgba(251, 146, 60, 0.35)';
         ctx.fillRect(zone.x, zone.y, zone.w, zone.h);

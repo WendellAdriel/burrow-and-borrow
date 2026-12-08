@@ -1,3 +1,4 @@
+import type { Arena } from './arenas';
 import { FACTIONS, type Battle, type Faction } from './protocol';
 import { serverFor } from './servers';
 
@@ -5,6 +6,8 @@ export type Winner = Faction | 'draw';
 
 export interface BattleSummary {
     id: number;
+    /** Missing on battles saved before arenas rotated, which were all fought in the forest. */
+    arena?: Arena;
     startedAt: string;
     endedAt: string | null;
     winner: Winner | null;
@@ -26,8 +29,17 @@ export interface BattleDetail extends BattleSummary {
     timeline: Point[];
 }
 
+/** How many battles each side won, and how many were drawn, on one arena. */
+export interface ArenaRecord {
+    gopherz: number;
+    crustaceanz: number;
+    draws: number;
+}
+
 export interface BattlePage {
     battles: BattleSummary[];
+    /** Missing from a server that predates arenas. */
+    arenas?: Record<Arena, ArenaRecord>;
     page: number;
     more: boolean;
 }

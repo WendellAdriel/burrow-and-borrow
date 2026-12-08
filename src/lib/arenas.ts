@@ -7,6 +7,15 @@ import swamp from '../../protocol/maps/swamp.json';
 export const ARENAS = ['forest', 'desert', 'snow', 'swamp', 'ruins'] as const;
 export type Arena = (typeof ARENAS)[number];
 
+/** Each arena's name on screen. */
+export const ARENA_NAMES: Record<Arena, string> = {
+    forest: 'Forest',
+    desert: 'Desert',
+    snow: 'Snow',
+    swamp: 'Swamp',
+    ruins: 'Ruins',
+};
+
 interface Rect {
     x: number;
     y: number;

@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { BattleList } from '../src/components/History';
 import { chartSeries, linePath, type BattleSummary, type Point } from '../src/lib/history';
+import { ArenaRecords, BattleList } from '../src/components/History';
 
 function point(minute: number, gopherz: number, crustaceanz: number, rss = [0, 0]): Point {
     return {
@@ -51,6 +51,7 @@ describe('battle list', () => {
     const battles: BattleSummary[] = [
         {
             id: 1_796_662_800,
+            arena: 'swamp',
             startedAt: '2026-12-07T17:00:00Z',
             endedAt: '2026-12-07T18:00:00Z',
             winner: 'crustaceanz',
@@ -59,6 +60,7 @@ describe('battle list', () => {
         },
         {
             id: 1_796_659_200,
+            arena: 'snow',
             startedAt: '2026-12-07T16:00:00Z',
             endedAt: '2026-12-07T17:00:00Z',
             winner: 'draw',
@@ -75,6 +77,31 @@ describe('battle list', () => {
         expect(html).toContain('Draw');
         expect(html).toContain('href="/history/battle/?id=1796662800"');
         expect(html).toContain('Crustaceanz totals partial');
+        expect(html).toMatch(/Swamp.*Snow/s);
+    });
+
+    test('a battle saved before arenas rotated was fought in the forest', () => {
+        const old = { ...battles[0], arena: undefined } as unknown as BattleSummary;
+
+        expect(renderToString(createElement(BattleList, { battles: [old] }))).toContain('Forest');
+    });
+
+    test('shows Go against Rust on every arena, with the draws', () => {
+        const html = renderToString(
+            createElement(ArenaRecords, {
+                records: {
+                    forest: { gopherz: 3, crustaceanz: 1, draws: 0 },
+                    desert: { gopherz: 0, crustaceanz: 2, draws: 1 },
+                    snow: { gopherz: 0, crustaceanz: 0, draws: 0 },
+                    swamp: { gopherz: 1, crustaceanz: 1, draws: 0 },
+                    ruins: { gopherz: 0, crustaceanz: 0, draws: 0 },
+                },
+            }),
+        );
+
+        expect(html).toMatch(/Forest.*3.*1/s);
+        expect(html).toMatch(/Desert.*0.*2.*1 draw/s);
+        expect(html).toMatch(/Ruins.*not fought yet/s);
     });
 
     test('says when no battle has finished yet', () => {

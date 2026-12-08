@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { ARENAS, ARENA_NAMES, type Arena } from '../lib/arenas';
 import {
     chartSeries,
     fetchBattle,
     fetchBattles,
     linePath,
     type BattleDetail,
+    type ArenaRecord,
     type BattlePage,
     type BattleSummary,
     type ChartPoint,
@@ -25,6 +27,10 @@ function hourOf(iso: string): string {
         // Battles start on UTC hours, so the time says its zone.
         timeZoneName: 'short',
     });
+}
+
+function arenaName(arena: Arena | undefined): string {
+    return ARENA_NAMES[arena ?? 'forest'];
 }
 
 function winnerText(winner: Winner | null): string {
@@ -55,7 +61,12 @@ export function BattleList({ battles }: { battles: BattleSummary[] }) {
                         href={`/history/battle/?id=${battle.id}`}
                         className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-800/60"
                     >
-                        <span className="text-slate-300">{hourOf(battle.startedAt)}</span>
+                        <span className="text-slate-300">
+                            {hourOf(battle.startedAt)}
+                            <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">
+                                {arenaName(battle.arena)}
+                            </span>
+                        </span>
                         <span className="flex items-center gap-4">
                             <Score kills={battle.kills} />
                             <span
@@ -75,6 +86,45 @@ export function BattleList({ battles }: { battles: BattleSummary[] }) {
                 </li>
             ))}
         </ul>
+    );
+}
+
+/** Go against Rust on every arena: battles won by each side and the draws. */
+export function ArenaRecords({ records }: { records: Record<Arena, ArenaRecord> }) {
+    return (
+        <section aria-labelledby="arena-records">
+            <h2 id="arena-records" className="mb-2 text-lg font-semibold">
+                Go vs Rust by arena
+            </h2>
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {ARENAS.map((arena) => {
+                    const r = records[arena];
+                    const fought = r.gopherz + r.crustaceanz + r.draws > 0;
+
+                    return (
+                        <li key={arena} className="rounded-xl bg-slate-900/60 px-3 py-2 text-sm">
+                            <span className="block font-medium text-slate-200">{ARENA_NAMES[arena]}</span>
+                            {fought ? (
+                                <>
+                                    <span className="text-lg font-semibold tabular-nums">
+                                        <span className={TEXT.gopherz}>{r.gopherz}</span>
+                                        <span className="text-slate-500"> – </span>
+                                        <span className={TEXT.crustaceanz}>{r.crustaceanz}</span>
+                                    </span>
+                                    {r.draws > 0 && (
+                                        <span className="block text-xs text-slate-400">
+                                            {`${r.draws} draw${r.draws === 1 ? '' : 's'}`}
+                                        </span>
+                                    )}
+                                </>
+                            ) : (
+                                <span className="block text-xs text-slate-400">not fought yet</span>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
     );
 }
 
@@ -100,6 +150,7 @@ export default function History() {
 
     return (
         <div className="flex flex-col gap-4">
+            {result.arenas && <ArenaRecords records={result.arenas} />}
             <BattleList battles={result.battles} />
             <nav className="flex justify-between text-sm">
                 {page > 1 ? (
@@ -151,7 +202,7 @@ export function BattleView() {
             <header>
                 <h1 className="text-2xl font-semibold sm:text-3xl">Battle of {hourOf(battle.startedAt)}</h1>
                 <p className="mt-1 text-lg">
-                    <Score kills={battle.kills} /> · {winnerText(battle.winner)}
+                    <Score kills={battle.kills} /> · {winnerText(battle.winner)} · {arenaName(battle.arena)}
                 </p>
                 {battle.partial && (
                     <p className="mt-1 text-sm text-amber-300/80">

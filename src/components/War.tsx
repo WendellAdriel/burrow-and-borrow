@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { MAP_SIZE as map } from '../lib/arenas';
+import { ARENA_NAMES, MAP_SIZE as map } from '../lib/arenas';
 import { clampCamera, fromMinimap, pan, type Camera } from '../lib/camera';
 import { CLASS_INFO, MASCOTS } from '../lib/classes';
 import { CLASSES, FACTIONS, type Battle, type Faction, type TroopClass } from '../lib/protocol';
@@ -225,7 +225,7 @@ function Scoreboard({ battle }: { battle: Battle | null }) {
     return (
         <div className="flex items-center gap-3 rounded-xl bg-slate-900/85 px-3 py-1.5 shadow-lg sm:gap-4 sm:px-4 sm:py-2">
             {FACTIONS.map((faction, i) => (
-                <div key={faction} className={`flex items-baseline gap-2 ${i === 1 ? 'order-3' : ''}`}>
+                <div key={faction} className={`flex items-baseline gap-2 ${i === 1 ? 'order-4' : ''}`}>
                     <span className={`text-sm font-semibold sm:text-base ${TEXT[faction]}`}>{NAMES[faction].side}</span>
                     <span className="text-xl font-bold tabular-nums sm:text-2xl">
                         {battle?.factions[faction]?.kills ?? '–'}
@@ -235,8 +235,16 @@ function Scoreboard({ battle }: { battle: Battle | null }) {
                     </span>
                 </div>
             ))}
-            <div className="order-2 text-center text-xs text-slate-300 tabular-nums sm:text-sm" title="Time left">
-                {battle ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '--:--'}
+            <div className="order-2 flex flex-col items-center text-xs leading-tight text-slate-300 sm:text-sm">
+                <span className="tabular-nums" title="Time left">
+                    {battle ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '--:--'}
+                </span>
+                {battle && (
+                    <span className="text-[10px] tracking-wide text-slate-400 uppercase sm:text-[11px]">
+                        {ARENA_NAMES[battle.arena]}
+                        {battle.sandstorm ? ' · sandstorm' : ''}
+                    </span>
+                )}
             </div>
         </div>
     );
